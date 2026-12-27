@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cash book</title>
+<meta name="claude:search" content="A cash book for recording credit and debit entries with a reason, seeing the running balance, and making filtered reports with CSV export. An expense tracker or ledger in a green account-book style.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#eef3ef;--card:#fff;--ink:#14261f;--line:#c5d6cc;--main:#1d5c45;--on:#fff;--in:#14753f;--out:#b3332b;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101a16;--card:#172420;--ink:#e6efea;--line:#30463c;--main:#7cc7a5;--on:#0c1713;--in:#6fd394;--out:#ff8d83;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101a16;--card:#172420;--ink:#e6efea;--line:#30463c;--main:#7cc7a5;--on:#0c1713;--in:#6fd394;--out:#ff8d83;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:16px}
+h1,h2{font-family:Georgia,serif;margin:0 0 10px}
+h2{font-size:1.15rem;margin-top:24px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.bal{border-block:3px double var(--main);padding:12px 0;margin:8px 0 16px}
+.bal b{display:block;font:700 2.2rem Georgia,serif;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+label{display:block;font-size:.85rem}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:9px;width:100%}
+header select{width:auto}
+button{cursor:pointer;width:auto}
+button.go{background:var(--main);color:var(--on);border-color:var(--main);font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);margin-top:10px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+td:nth-child(2){white-space:normal;min-width:130px}
+.n{text-align:right}.in{color:var(--in)}.out{color:var(--out)}
+#msg,#lmsg{color:var(--out);min-height:1.4em;margin:6px 0}
+@media print{.noprint{display:none!important}}
+</style>
+</head>
+<body>
+<main>
+<section id="login" hidden><h1>Cash book</h1>
+<div class="grid"><label>Username<input id="name" autocomplete="username" autocapitalize="none" spellcheck="false"></label><label>Password<input type="password" id="pass" autocomplete="current-password"></label></div>
+<div class="row"><button class="go" id="signin">Sign in</button><button id="signup">Create account</button></div>
+<div id="lmsg" role="status"></div></section>
+<div id="app" hidden>
+<header><h1>Cash book</h1><select id="cur" class="noprint" aria-label="Currency"><option>INR</option><option>AED</option><option>USD</option></select></header>
+<div class="bal">Current balance<b id="balance"></b><span id="totals"></span></div>
+
+<section class="noprint">
+<h2 id="formTitle">Add entry</h2>
+<div class="grid">
+<label>Date<input type="date" id="date"></label>
+<label>Type<select id="type"><option value="debit">Debit (money out)</option><option value="credit">Credit (money in)</option></select></label>
+<label>Amount<input type="number" id="amount" min="0.01" step="0.01" inputmode="decimal"></label>
+<label>Reason<input id="reason" maxlength="120" placeholder="Rent, salary, petrol"></label>
+</div>
+<div class="row"><button class="go" id="save">Save entry</button><button id="cancel" hidden>Cancel edit</button></div>
+<div id="msg" role="status"></div>
+
+<h2>Report</h2>
+<div class="grid">
+<label>From<input type="date" id="from"></label>
+<label>To<input type="date" id="to"></label>
+<label>Type<select id="ftype"><option value="">All</option><option value="credit">Credit</option><option value="debit">Debit</option></select></label>
+<label>Reason contains<input id="freason"></label>
+</div>
+<div class="row"><button class="go" id="report">Show report</button><button id="clear">Show all</button><button id="csv">Download CSV</button></div>
+</section>
+
+<h2 id="listTitle">All entries</h2>
+<div id="summary"></div>
+<div class="wrap"><table><thead><tr><th>Date</th><th>Reason</th><th class="n">Credit</th><th class="n">Debit</th><th class="n">Balance</th><th class="noprint"></th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="row noprint"><button id="signout">Sign out</button></div>
+</div>
+</main>
+<script type="module">
+import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import{getFirestore,collection,doc,setDoc,deleteDoc,onSnapshot}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+// Firebase config
+const firebaseConfig={
+  apiKey:"AIzaSyDA9I4k4xuGhQ4GQosSWvIFupTViyyzUHY",
+  authDomain:"cash-flow-1593e.firebaseapp.com",
+  projectId:"cash-flow-1593e",
+  appId:"1:285382500647:web:4a7e691ac3def625570902"
+};
+const $=id=>document.getElementById(id),KEY='cashbook';
+let data={cur:localStorage.getItem('cur')||'INR',list:[]},filter=null,editing=null,user=null,stop=null;
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const money=p=>new Intl.NumberFormat('en-IN',{style:'currency',currency:data.cur}).format(p/100);
+const signed=e=>e.type==='credit'?e.paise:-e.paise;
+const fail=()=>{$('msg').textContent='Could not save to the database. Check your connection and Firestore rules.'};
+const ref=id=>doc(db,'users',user.uid,'entries',String(id));
+const sorted=()=>[...data.list].sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
+function view(){
+  let run=0;
+  const all=sorted().map(e=>({...e,bal:run+=signed(e)}));
+  const f=filter;
+  return {all,shown:!f?all:all.filter(e=>(!f.from||e.date>=f.from)&&(!f.to||e.date<=f.to)&&(!f.type||e.type===f.type)&&e.reason.toLowerCase().includes(f.text))};
+}
+const sum=(l,t)=>l.reduce((s,e)=>s+(e.type===t?e.paise:0),0);
+function cell(tr,text,cls){const td=tr.insertCell();td.textContent=text;if(cls)td.className=cls;return td}
+function button(parent,text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=()=>fn(b);parent.append(b)}
+function render(){
+  const {all,shown}=view(),c=sum(all,'credit'),d=sum(all,'debit');
+  $('balance').textContent=money(c-d);
+  $('totals').textContent=`Total credit ${money(c)}, total debit ${money(d)}`;
+  const rc=sum(shown,'credit'),rd=sum(shown,'debit');
+  $('listTitle').textContent=filter?'Report':'All entries';
+  $('summary').textContent=filter?`${filter.from||'Start'} to ${filter.to||'today'}: ${shown.length} entries, credit ${money(rc)}, debit ${money(rd)}, net ${money(rc-rd)}`:'';
+  $('rows').textContent='';
+  for(const e of [...shown].reverse()){
+    const tr=$('rows').insertRow();
+    cell(tr,e.date);cell(tr,e.reason);
+    cell(tr,e.type==='credit'?money(e.paise):'','n in');
+    cell(tr,e.type==='debit'?money(e.paise):'','n out');
+    cell(tr,money(e.bal),'n');
+    const td=cell(tr,'','noprint');
+    button(td,'Edit',()=>{editing=e.id;$('date').value=e.date;$('type').value=e.type;$('amount').value=e.paise/100;$('reason').value=e.reason;$('formTitle').textContent='Edit entry';$('cancel').hidden=false;$('formTitle').scrollIntoView()});
+    button(td,'Delete',b=>{if(b.textContent==='Delete'){b.textContent='Confirm delete';return}if(editing===e.id)reset();deleteDoc(ref(e.id)).catch(fail)});
+  }
+  if(!shown.length)cell($('rows').insertRow(),filter?'No entries match this filter.':'No entries yet. Add your first one above.').colSpan=6;
+}
+function reset(){editing=null;$('amount').value=$('reason').value='';$('date').value=today();$('formTitle').textContent='Add entry';$('cancel').hidden=true}
+$('save').onclick=()=>{
+  const paise=Math.round(parseFloat($('amount').value)*100),reason=$('reason').value.trim(),date=$('date').value;
+  if(!date||!(paise>0)||!reason){$('msg').textContent='Enter a date, an amount above 0 and a reason.';return}
+  $('msg').textContent='';
+  const entry={id:editing||Date.now(),date,type:$('type').value,paise,reason};
+  setDoc(ref(entry.id),entry).catch(fail);
+  reset();
+};
+$('cancel').onclick=reset;
+$('report').onclick=()=>{filter={from:$('from').value,to:$('to').value,type:$('ftype').value,text:$('freason').value.trim().toLowerCase()};render();$('listTitle').scrollIntoView()};
+$('clear').onclick=()=>{filter=null;for(const i of ['from','to','ftype','freason'])$(i).value='';render()};
+$('cur').value=data.cur;
+$('cur').onchange=()=>{data.cur=$('cur').value;localStorage.setItem('cur',data.cur);render()};
+$('csv').onclick=async()=>{
+  const q=v=>{v=String(v);if(/^[=+\-@]/.test(v)&&isNaN(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
+  const rows=[['Date','Reason','Credit','Debit','Balance'],...view().shown.map(e=>[e.date,e.reason,e.type==='credit'?e.paise/100:'',e.type==='debit'?e.paise/100:'',e.bal/100])];
+  const text='\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n');
+  try{
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download='cash-report.csv';document.body.append(a);a.click();a.remove()
+  }catch(e){$('msg').textContent='The file was not downloaded. Try again.'}
+};
+let auth,db;
+try{const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app)}catch(e){}
+if(!auth||firebaseConfig.apiKey==='PASTE'){$('login').hidden=false;$('lmsg').textContent='Setup needed: paste your Firebase config into this file.'}
+else onAuthStateChanged(auth,u=>{
+  user=u;if(stop)stop();stop=null;data.list=[];filter=null;reset();render();
+  $('login').hidden=!!u;$('app').hidden=!u;$('pass').value='';$('msg').textContent='';
+  if(u)stop=onSnapshot(collection(db,'users',u.uid,'entries'),q=>{data.list=q.docs.map(d=>d.data());render()},()=>{$('msg').textContent='Could not load entries. Check your Firestore rules.'});
+});
+const enter=fn=>()=>{if(!auth)return;$('lmsg').textContent='';const n=$('name').value.trim().toLowerCase();if(!/^[a-z0-9_]{3,30}$/.test(n)){$('lmsg').textContent='Username: 3 to 30 letters, numbers or _';return}fn(auth,n+'@cashbook.example',$('pass').value).catch(e=>$('lmsg').textContent=e.code==='auth/email-already-in-use'?'That username is taken.':e.code==='auth/weak-password'?'Use at least 6 characters for the password.':'Sign in failed. Check the username and password.')};
+$('signin').onclick=enter(signInWithEmailAndPassword);
+$('signup').onclick=enter(createUserWithEmailAndPassword);
+$('signout').onclick=()=>signOut(auth);
+</script>
+</body>
+</html>
