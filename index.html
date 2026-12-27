@@ -43,7 +43,9 @@ td:nth-child(2){white-space:normal;min-width:130px}
 <header><h1>Cash book</h1><select id="cur" class="noprint" aria-label="Currency"><option>INR</option><option>AED</option><option>USD</option></select></header>
 <div class="bal">Current balance<b id="balance"></b><span id="totals"></span></div>
 
-<section class="noprint">
+<nav class="row noprint" id="tabs"><button data-tab="add">Add</button><button data-tab="entries">Entries</button><button data-tab="report">Report</button><button data-tab="deleted">Deleted</button></nav>
+<div id="msg" role="status"></div>
+<section id="tab-add" class="noprint">
 <h2 id="formTitle">Add entry</h2>
 <div class="grid">
 <label>Date<input type="date" id="date"></label>
@@ -52,9 +54,9 @@ td:nth-child(2){white-space:normal;min-width:130px}
 <label>Reason<input id="reason" maxlength="120" placeholder="Rent, salary, petrol"></label>
 </div>
 <div class="row"><button class="go" id="save">Save entry</button><button id="cancel" hidden>Cancel edit</button></div>
-<div id="msg" role="status"></div>
-
-<h2>Report</h2>
+</section>
+<section id="tab-report" class="noprint">
+<h2>Report filter</h2>
 <div class="grid">
 <label>From<input type="date" id="from"></label>
 <label>To<input type="date" id="to"></label>
@@ -64,9 +66,11 @@ td:nth-child(2){white-space:normal;min-width:130px}
 <div class="row"><button class="go" id="report">Show report</button><button id="clear">Show all</button><button id="csv">Download CSV</button></div>
 </section>
 
+<div id="list">
 <h2 id="listTitle">All entries</h2>
 <div id="summary"></div>
 <div class="wrap"><table><thead><tr><th>Date</th><th>Reason</th><th class="n">Credit</th><th class="n">Debit</th><th class="n">Balance</th><th class="noprint"></th></tr></thead><tbody id="rows"></tbody></table></div>
+</div>
 <div class="row noprint"><button id="signout">Sign out</button></div>
 </div>
 </main>
@@ -89,11 +93,15 @@ const signed=e=>e.type==='credit'?e.paise:-e.paise;
 const fail=()=>{$('msg').textContent='Could not save to the database. Check your connection and Firestore rules.'};
 const ref=id=>doc(db,'users',user.uid,'entries',String(id));
 const sorted=()=>[...data.list].sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
+let tab='add';
 function view(){
   let run=0;
-  const all=sorted().map(e=>({...e,bal:run+=signed(e)}));
+  const all=sorted().filter(e=>!e.deleted).map(e=>({...e,bal:run+=signed(e)}));
   const f=filter;
-  return {all,shown:!f?all:all.filter(e=>(!f.from||e.date>=f.from)&&(!f.to||e.date<=f.to)&&(!f.type||e.type===f.type)&&e.reason.toLowerCase().includes(f.text))};
+  let shown=all;
+  if(tab==='deleted')shown=sorted().filter(e=>e.deleted);
+  else if(tab==='report'&&f)shown=all.filter(e=>(!f.from||e.date>=f.from)&&(!f.to||e.date<=f.to)&&(!f.type||e.type===f.type)&&e.reason.toLowerCase().includes(f.text));
+  return {all,shown};
 }
 const sum=(l,t)=>l.reduce((s,e)=>s+(e.type===t?e.paise:0),0);
 function cell(tr,text,cls){const td=tr.insertCell();td.textContent=text;if(cls)td.className=cls;return td}
@@ -103,21 +111,33 @@ function render(){
   $('balance').textContent=money(c-d);
   $('totals').textContent=`Total credit ${money(c)}, total debit ${money(d)}`;
   const rc=sum(shown,'credit'),rd=sum(shown,'debit');
-  $('listTitle').textContent=filter?'Report':'All entries';
-  $('summary').textContent=filter?`${filter.from||'Start'} to ${filter.to||'today'}: ${shown.length} entries, credit ${money(rc)}, debit ${money(rd)}, net ${money(rc-rd)}`:'';
+  const report=tab==='report',bin=tab==='deleted';
+  $('tab-add').hidden=tab!=='add';
+  $('tab-report').hidden=!report;
+  $('list').hidden=tab==='add'||(report&&!filter);
+  for(const x of $('tabs').children)x.className=x.dataset.tab===tab?'go':'';
+  $('listTitle').textContent=report?'Report':bin?'Deleted entries':'All entries';
+  $('summary').textContent=report&&filter?`${filter.from||'Start'} to ${filter.to||'today'}: ${shown.length} entries, credit ${money(rc)}, debit ${money(rd)}, net ${money(rc-rd)}`:'';
   $('rows').textContent='';
   for(const e of [...shown].reverse()){
     const tr=$('rows').insertRow();
     cell(tr,e.date);cell(tr,e.reason);
     cell(tr,e.type==='credit'?money(e.paise):'','n in');
     cell(tr,e.type==='debit'?money(e.paise):'','n out');
-    cell(tr,money(e.bal),'n');
-    const td=cell(tr,'','noprint');
-    button(td,'Edit',()=>{editing=e.id;$('date').value=e.date;$('type').value=e.type;$('amount').value=e.paise/100;$('reason').value=e.reason;$('formTitle').textContent='Edit entry';$('cancel').hidden=false;$('formTitle').scrollIntoView()});
-    button(td,'Delete',b=>{if(b.textContent==='Delete'){b.textContent='Confirm delete';return}if(editing===e.id)reset();deleteDoc(ref(e.id)).catch(fail)});
+    cell(tr,bin?'':money(e.bal),'n');
+    const td=cell(tr,'','noprint'),{bal,deleted,...plain}=e;
+    if(bin){
+      button(td,'Restore',()=>setDoc(ref(e.id),plain).catch(fail));
+      button(td,'Delete forever',b=>{if(b.textContent!=='Confirm'){b.textContent='Confirm';return}deleteDoc(ref(e.id)).catch(fail)});
+    }else{
+      button(td,'Edit',()=>{editing=e.id;$('date').value=e.date;$('type').value=e.type;$('amount').value=e.paise/100;$('reason').value=e.reason;$('formTitle').textContent='Edit entry';$('cancel').hidden=false;show('add')});
+      button(td,'Delete',b=>{if(b.textContent!=='Confirm'){b.textContent='Confirm';return}if(editing===e.id)reset();setDoc(ref(e.id),{...plain,deleted:Date.now()}).catch(fail)});
+    }
   }
-  if(!shown.length)cell($('rows').insertRow(),filter?'No entries match this filter.':'No entries yet. Add your first one above.').colSpan=6;
+  if(!shown.length)cell($('rows').insertRow(),bin?'Nothing deleted.':report?'No entries match this filter.':'No entries yet. Add one in the Add tab.').colSpan=6;
 }
+function show(t){tab=t;$('msg').textContent='';render()}
+for(const x of $('tabs').children)x.onclick=()=>show(x.dataset.tab);
 function reset(){editing=null;$('amount').value=$('reason').value='';$('date').value=today();$('formTitle').textContent='Add entry';$('cancel').hidden=true}
 $('save').onclick=()=>{
   const paise=Math.round(parseFloat($('amount').value)*100),reason=$('reason').value.trim(),date=$('date').value;
@@ -125,11 +145,11 @@ $('save').onclick=()=>{
   $('msg').textContent='';
   const entry={id:editing||Date.now(),date,type:$('type').value,paise,reason};
   setDoc(ref(entry.id),entry).catch(fail);
-  reset();
+  reset();$('msg').textContent='Saved.';
 };
 $('cancel').onclick=reset;
 $('report').onclick=()=>{filter={from:$('from').value,to:$('to').value,type:$('ftype').value,text:$('freason').value.trim().toLowerCase()};render();$('listTitle').scrollIntoView()};
-$('clear').onclick=()=>{filter=null;for(const i of ['from','to','ftype','freason'])$(i).value='';render()};
+$('clear').onclick=()=>{filter={from:'',to:'',type:'',text:''};for(const i of ['from','to','ftype','freason'])$(i).value='';render()};
 $('cur').value=data.cur;
 $('cur').onchange=()=>{data.cur=$('cur').value;localStorage.setItem('cur',data.cur);render()};
 $('csv').onclick=async()=>{
@@ -144,7 +164,7 @@ let auth,db;
 try{const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app)}catch(e){}
 if(!auth||firebaseConfig.apiKey==='PASTE'){$('login').hidden=false;$('lmsg').textContent='Setup needed: paste your Firebase config into this file.'}
 else onAuthStateChanged(auth,u=>{
-  user=u;if(stop)stop();stop=null;data.list=[];filter=null;reset();render();
+  user=u;if(stop)stop();stop=null;data.list=[];filter=null;tab='add';reset();render();
   $('login').hidden=!!u;$('app').hidden=!u;$('pass').value='';$('msg').textContent='';
   if(u)stop=onSnapshot(collection(db,'users',u.uid,'entries'),q=>{data.list=q.docs.map(d=>d.data());render()},()=>{$('msg').textContent='Could not load entries. Check your Firestore rules.'});
 });
