@@ -6,9 +6,9 @@
 <title>Cash book</title>
 <meta name="claude:search" content="A cash book for recording credit and debit entries with a reason, seeing the running balance, and making filtered reports with CSV export. An expense tracker or ledger in a green account-book style.">
 <style>
-:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#eef3ef;--card:#fff;--ink:#14261f;--line:#c5d6cc;--main:#1d5c45;--on:#fff;--in:#14753f;--out:#b3332b;color-scheme:light}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101a16;--card:#172420;--ink:#e6efea;--line:#30463c;--main:#7cc7a5;--on:#0c1713;--in:#6fd394;--out:#ff8d83;color-scheme:dark}}
-:root[data-theme=dark]{--bg:#101a16;--card:#172420;--ink:#e6efea;--line:#30463c;--main:#7cc7a5;--on:#0c1713;--in:#6fd394;--out:#ff8d83;color-scheme:dark}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f7f3ea;--card:#fffdf8;--ink:#1f2a3c;--line:#ded4bf;--main:#1e3a5f;--on:#fff;--in:#1d6b45;--out:#a3362f;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#111827;--card:#1a2334;--ink:#eee8da;--line:#344056;--main:#d6b56d;--on:#14213d;--in:#72cf9c;--out:#f19189;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#111827;--card:#1a2334;--ink:#eee8da;--line:#344056;--main:#d6b56d;--on:#14213d;--in:#72cf9c;--out:#f19189;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
 main{max-width:760px;margin:auto;padding:16px}
@@ -52,6 +52,27 @@ td:only-child::before{content:none}
 td:empty{display:none}
 td:last-child:not(:only-child){justify-content:flex-end}
 }
+h1,h2{color:var(--main)}
+header h1{font-size:1.9rem;margin:0}
+.bal{background:linear-gradient(135deg,#1e3a5f,#14213d);color:#f7f3ea;border:1px solid #c9a44c;border-radius:14px;padding:18px;box-shadow:0 6px 18px #14213d33;text-align:center}
+.bal b{color:#e7c876;font-size:2.5rem}
+.bal span{font-size:.9rem}
+#tabs{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px}
+#tabs button{flex:1 1 0;border:0;background:none;border-radius:9px;font-weight:600}
+#tabs button.go{background:var(--main);color:var(--on)}
+#tab-add,#tab-report,#login{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:14px;box-shadow:0 3px 10px #14213d14}
+#tab-add h2,#tab-report h2{margin-top:0}
+label{font-weight:600}
+input,select,button{border-radius:9px}
+input,select{margin-top:4px;padding:11px;background:var(--bg)}
+header select{margin:0}
+:focus-visible{outline:2px solid #c9a44c;outline-offset:1px}
+button{padding:9px 16px}
+#save,#signin{flex:1}
+#summary{font-weight:600}
+.wrap{border-radius:12px}
+th{background:var(--main);color:var(--on)}
+@media(max-width:600px){tr:has(td.in:not(:empty)){border-left:5px solid var(--in)}tr:has(td.out:not(:empty)){border-left:5px solid var(--out)}}
 </style>
 </head>
 <body>
