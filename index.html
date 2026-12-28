@@ -86,6 +86,7 @@ th{background:var(--main);color:var(--on)}
 .sub{margin-left:18px}
 .pay{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
 .pay button{flex:none}
+.pay .row{margin:0;flex:none}
 </style>
 </head>
 <body>
@@ -124,7 +125,7 @@ th{background:var(--main);color:var(--on)}
 </section>
 
 <section id="tab-slice" hidden>
-<nav class="row" id="stabs"><button data-s="loans">Loans</button><button data-s="add">Add loan</button><button data-s="pay">Mark paid</button><button data-s="history">History</button><button data-s="deleted">Deleted</button></nav>
+<nav class="row" id="stabs"><button data-s="loans">Loans</button><button data-s="add">Add loan</button><button data-s="pay">Mark paid</button><button data-s="done">Completed</button><button data-s="priority">Priority</button><button data-s="history">History</button><button data-s="deleted">Deleted</button></nav>
 <div id="sbox"></div>
 <div id="sform"><h2 id="sTitle">Add slice loan</h2>
 <div class="grid">
@@ -178,7 +179,7 @@ function people(list){
 }
 function line(box,tag,text){const x=document.createElement(tag);x.textContent=text;box.append(x)}
 function loans(all){
-  const box=$('loans'),ps=people(all);box.textContent='';
+  const box=$('loans'),ps=people(all).sort((a,b)=>rank(a.name)-rank(b.name)||a.name.localeCompare(b.name));box.textContent='';
   for(const [title,a,b,c,d] of [['To receive (they owe me)','lent','got','borrowed','paid'],['To pay (I owe them)','borrowed','paid','lent','got']]){
     const rows=ps.map(p=>({p,due:Math.max(p[a]-p[b],0)+Math.max(p[d]-p[c],0)})).filter(r=>r.due>0);
     line(box,'h2',`${title}: ${money(rows.reduce((t,r)=>t+r.due,0))}`);
@@ -280,8 +281,9 @@ function detail(box,l){
   button(row,'Edit',()=>{sEdit=l.id;$('sname').value=l.person;$('samount').value=l.amount/100;$('semi').value=l.emi/100;$('smonths').value=l.months;$('sfirst').value=l.first;$('sTitle').textContent='Edit slice loan';$('scancel').hidden=false;stab='add';render()});
   button(row,'Delete',b=>sure(b,'Confirm',()=>{openId='';put({...l,deleted:Date.now()})}));
 }
+function rank(name){const k=name.toLowerCase();return Math.min(999,...data.list.filter(e=>e.type==='slice'&&!e.deleted&&e.person.toLowerCase()===k).map(e=>e.rank??999))}
 function slices(){
-  const box=$('sbox'),all=data.list.filter(e=>e.type==='slice').sort((a,b)=>a.person.localeCompare(b.person)||a.id-b.id);
+  const box=$('sbox'),all=data.list.filter(e=>e.type==='slice').sort((a,b)=>rank(a.person)-rank(b.person)||a.person.localeCompare(b.person)||a.id-b.id);
   const live=all.filter(l=>!l.deleted),open=live.filter(l=>!isClosed(l)),key=l=>l.person.toLowerCase();
   box.textContent='';$('sform').hidden=stab!=='add';
   for(const x of $('stabs').children)x.className=x.dataset.s===stab?'go':'';
@@ -295,15 +297,29 @@ function slices(){
     const row=node(box,'div','row');
     for(const [k,t] of [['name','By name'],['amount','By amount']]){button(row,t,()=>{sortBy=k;who='';render()});row.lastChild.className=sortBy===k?'go':''}
     const show1=l=>()=>{openId=String(l.id);render()};
-    if(!live.length)line(box,'p','No loans yet. Use Add loan.');
-    else if(sortBy==='amount')for(const l of [...live].sort((a,b)=>b.amount-a.amount))pick2(box,`${money(l.amount)} - ${l.person} - ${status(l)}`,show1(l));
+    if(!open.length)line(box,'p','No active loans. Use Add loan, or see Completed.');
+    else if(sortBy==='amount')for(const l of [...open].sort((a,b)=>rank(a.person)-rank(b.person)||b.amount-a.amount))pick2(box,`${money(l.amount)} - ${l.person} - ${status(l)}`,show1(l));
     else{
-      const groups=new Map();for(const l of live)groups.set(key(l),[...(groups.get(key(l))||[]),l]);
+      const groups=new Map();for(const l of open)groups.set(key(l),[...(groups.get(key(l))||[]),l]);
       for(const [k,list] of groups){
         pick2(box,`${list[0].person}: ${list.length} loan${list.length>1?'s':''}, ${money(sum2(list))} left`,()=>{who=who===k?'':k;render()});
         if(who===k){const sub=node(box,'div','sub');for(const l of list)pick2(sub,`${money(l.amount)} - ${status(l)}`,show1(l))}
       }
     }
+  }
+  if(stab==='done'){
+    const current=live.find(l=>String(l.id)===openId);
+    if(current){pick2(box,'Back',()=>{openId='';render()});detail(box,current);return}
+    const done=live.filter(isClosed);
+    if(!done.length)line(box,'p','No completed loans yet.');
+    for(const l of done)pick2(box,`${l.person} - ${money(l.amount)} - Completed`,()=>{openId=String(l.id);render()});
+  }
+  if(stab==='priority'){
+    const keys=[...new Set(live.map(key))];
+    line(box,'p',keys.length?'The friend at the top shows first.':'Add a loan first.');
+    const move=(i,step)=>{const order=[...keys];[order[i],order[i+step]]=[order[i+step],order[i]];for(const l of live)put({...l,rank:order.indexOf(key(l))})};
+    keys.forEach((k,i)=>{const r=node(box,'div','pay');line(r,'span',`${i+1}. ${live.find(l=>key(l)===k).person}`);const row=node(r,'div','row');
+      if(i)button(row,'Up',()=>move(i,-1));if(i<keys.length-1)button(row,'Down',()=>move(i,1))});
   }
   if(stab==='pay'){
     const end=today().slice(0,7);
@@ -319,7 +335,7 @@ function slices(){
     }
   }
   if(stab==='history'){
-    const rows=live.flatMap(l=>months(l).filter(i=>l.paid[i]).map(i=>({l,i}))).sort((a,b)=>b.l.paid[b.i].localeCompare(a.l.paid[a.i])||due(b.l,b.i).localeCompare(due(a.l,a.i)));
+    const rows=live.flatMap(l=>months(l).filter(i=>l.paid[i]).map(i=>({l,i}))).sort((a,b)=>rank(a.l.person)-rank(b.l.person)||b.l.paid[b.i].localeCompare(a.l.paid[a.i])||due(b.l,b.i).localeCompare(due(a.l,a.i)));
     if(!rows.length)line(box,'p','No payments marked yet.');
     for(const {l,i} of rows){const card=node(box,'div','person');line(card,'b',`${l.person}, ${money(l.emi)}`);line(card,'span',`Loan ${money(l.amount)}, EMI ${i+1} of ${l.months}, due ${nice(due(l,i))}, marked paid ${nice(l.paid[i])}`)}
   }
