@@ -308,6 +308,9 @@ function slices(){
   if(stab==='pay'){
     const end=today().slice(0,7);
     if(!open.length)line(box,'p','No active loans.');
+    const behind=open.map(l=>({l,list:months(l).filter(i=>!l.paid[i]&&due(l,i).slice(0,7)<=end)})).filter(x=>x.list.length);
+    const total=behind.reduce((t,x)=>t+x.list.length*x.l.emi,0);
+    if(total)button(box,`Mark all paid till this month (${money(total)})`,b=>sure(b,`Confirm: mark ${money(total)} paid`,()=>{for(const {l,list} of behind){const paid={...l.paid};for(const i of list)paid[i]=today();put({...l,paid})}}));
     for(const l of open){
       const i=months(l).find(i=>!l.paid[i]&&due(l,i).slice(0,7)<=end),card=node(box,'div','person');
       line(card,'b',l.person);line(card,'span',`Loan ${money(l.amount)}, EMI ${money(l.emi)}`);
