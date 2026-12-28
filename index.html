@@ -80,6 +80,12 @@ th{background:var(--main);color:var(--on)}
 .tick input{width:22px;height:22px;flex:none;margin:0;accent-color:var(--in)}
 #sbox>select{margin-bottom:10px}
 @media(max-width:600px){#tabs button{font-size:.78rem}}
+#stabs{flex-wrap:wrap}
+#stabs button{flex:1 1 30%}
+.item{display:block;width:100%;text-align:left;margin:6px 0}
+.sub{margin-left:18px}
+.pay{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+.pay button{flex:none}
 </style>
 </head>
 <body>
@@ -118,7 +124,7 @@ th{background:var(--main);color:var(--on)}
 </section>
 
 <section id="tab-slice" hidden>
-<label>View<select id="sview"><option value="active">Active loans</option><option value="history">Payment history</option><option value="closed">Closed loans</option><option value="deleted">Deleted loans</option></select></label>
+<nav class="row" id="stabs"><button data-s="loans">Loans</button><button data-s="add">Add loan</button><button data-s="pay">Mark paid</button><button data-s="history">History</button><button data-s="deleted">Deleted</button></nav>
 <div id="sbox"></div>
 <div id="sform"><h2 id="sTitle">Add slice loan</h2>
 <div class="grid">
@@ -240,63 +246,94 @@ const months=l=>Array.from({length:l.months},(_,i)=>i);
 const count=l=>months(l).filter(i=>l.paid[i]).length;
 const isClosed=l=>!!l.closed||count(l)===l.months;
 const put=l=>setDoc(ref(l.id),l).catch(fail);
-function tick(box,l,i){
-  const lab=document.createElement('label'),c=document.createElement('input');lab.className='tick';c.type='checkbox';c.checked=!!l.paid[i];
-  c.onchange=()=>{const paid={...l.paid};if(c.checked)paid[i]=today();else delete paid[i];put({...l,paid})};
-  lab.append(c,`${i+1}. ${nice(due(l,i))}, ${money(l.emi)}: ${l.paid[i]?'Paid (marked '+nice(l.paid[i])+')':due(l,i)<today()?'Not paid, overdue':'Not paid'}`);box.append(lab);
+let stab='loans',sortBy='name',who='',openId='';
+const node=(box,tag,cls)=>{const x=document.createElement(tag);if(cls)x.className=cls;box.append(x);return x};
+const sure=(b,word,fn)=>{if(b.textContent!==word){b.textContent=word;return}fn()};
+const sum2=list=>list.reduce((t,l)=>t+(isClosed(l)?0:(l.months-count(l))*l.emi),0);
+function setPaid(l,i,on){const paid={...l.paid};if(on)paid[i]=today();else delete paid[i];put({...l,paid})}
+function status(l){
+  if(isClosed(l))return 'Closed';
+  const m=today().slice(0,7),idx=months(l);
+  if(idx.some(i=>!l.paid[i]&&due(l,i).slice(0,7)<m))return 'Overdue';
+  const i=idx.find(i=>due(l,i).slice(0,7)===m);
+  return i===undefined?'No EMI this month':l.paid[i]?'Paid this month':'Not paid this month';
+}
+function pick2(box,text,fn){const b=node(box,'button','item');b.textContent=text;b.onclick=fn;return b}
+function payButton(box,l,i){
+  const paid=!!l.paid[i],b=node(box,'button',paid?'go':'');b.textContent=paid?'Paid':'Not paid';
+  b.onclick=()=>sure(b,paid?'Confirm undo':'Confirm paid',()=>setPaid(l,i,!paid));
+}
+function detail(box,l){
+  const card=node(box,'div','person'),n=count(l),done=isClosed(l);
+  line(card,'b',`${l.person}, ${money(l.amount)}${done?' - CLOSED':''}`);
+  line(card,'span',`EMI ${money(l.emi)} x ${l.months} = ${money(l.emi*l.months)}`);
+  line(card,'span',`Paid ${n} of ${l.months} (${money(n*l.emi)}), left ${money(sum2([l]))}`);
+  line(card,'span',l.closed?`Closed on ${nice(l.closed)}`:`Ends ${nice(due(l,l.months-1))}`);
+  for(const [title,list] of [['Payment history',months(l).filter(i=>l.paid[i])],['Upcoming payments',months(l).filter(i=>!l.paid[i]&&!done)]]){
+    line(card,'h2',title);
+    for(const i of list){const r=node(card,'div','pay');line(r,'span',`${i+1}. ${nice(due(l,i))}, ${money(l.emi)}${l.paid[i]?', marked '+nice(l.paid[i]):due(l,i)<today()?', overdue':''}`);payButton(r,l,i)}
+    if(!list.length)line(card,'p','None.');
+  }
+  const row=node(card,'div','row');
+  if(!done)button(row,'Close loan',b=>sure(b,'Confirm',()=>put({...l,closed:today()})));
+  if(l.closed)button(row,'Reopen',()=>{const {closed,...x}=l;put(x)});
+  button(row,'Edit',()=>{sEdit=l.id;$('sname').value=l.person;$('samount').value=l.amount/100;$('semi').value=l.emi/100;$('smonths').value=l.months;$('sfirst').value=l.first;$('sTitle').textContent='Edit slice loan';$('scancel').hidden=false;stab='add';render()});
+  button(row,'Delete',b=>sure(b,'Confirm',()=>{openId='';put({...l,deleted:Date.now()})}));
 }
 function slices(){
-  const v=$('sview').value,box=$('sbox'),all=data.list.filter(e=>e.type==='slice').sort((a,b)=>a.person.localeCompare(b.person)||a.id-b.id);
-  const live=all.filter(l=>!l.deleted),open=live.filter(l=>!isClosed(l));
-  const list=v==='deleted'?all.filter(l=>l.deleted):v==='closed'?live.filter(isClosed):v==='active'?open:live;
-  box.textContent='';$('sform').hidden=v!=='active';
+  const box=$('sbox'),all=data.list.filter(e=>e.type==='slice').sort((a,b)=>a.person.localeCompare(b.person)||a.id-b.id);
+  const live=all.filter(l=>!l.deleted),open=live.filter(l=>!isClosed(l)),key=l=>l.person.toLowerCase();
+  box.textContent='';$('sform').hidden=stab!=='add';
+  for(const x of $('stabs').children)x.className=x.dataset.s===stab?'go':'';
   const names=new Map(data.list.filter(e=>e.person).map(e=>[e.person.toLowerCase(),e.person]));
   $('snames').textContent='';for(const n of names.values())$('snames').append(new Option(n,n));
-  if(v==='active'){
+  if(stab==='loans'){
     const month=today().slice(0,7);
-    const now=open.reduce((t,l)=>t+months(l).filter(i=>!l.paid[i]&&due(l,i).slice(0,7)<=month).length*l.emi,0);
-    line(box,'h2',`To collect by this month end: ${money(now)}`);
-    line(box,'p',`Total left on active loans: ${money(open.reduce((t,l)=>t+(l.months-count(l))*l.emi,0))}`);
-  }
-  if(v==='active'){
-    const totals=new Map();
-    for(const l of open){const k=l.person.toLowerCase(),t=totals.get(k)||{name:l.person,n:0,left:0};t.n++;t.left+=(l.months-count(l))*l.emi;totals.set(k,t)}
-    for(const t of totals.values())line(box,'p',`${t.name}: ${t.n} loan${t.n>1?'s':''}, ${money(t.left)} left`);
-  }
-  if(!list.length){line(box,'p','No loans here.');return}
-  let shown=list;
-  if(v==='history'){
-    const sel=document.createElement('select');sel.setAttribute('aria-label','Choose loan');
-    for(const l of list)sel.add(new Option(`${l.person}, ${money(l.amount)}, from ${nice(l.first)}${isClosed(l)?' (closed)':''}`,l.id));
-    shown=[list.find(l=>String(l.id)===pick)||list[0]];sel.value=shown[0].id;
-    sel.onchange=()=>{pick=sel.value;render()};box.append(sel);
-  }
-  for(const l of shown){
-    const card=document.createElement('div'),n=count(l),done=isClosed(l);card.className='person';
-    line(card,'b',`${l.person}${done?' - CLOSED':''}`);
-    line(card,'span',`Loan ${money(l.amount)}, EMI ${money(l.emi)} x ${l.months} = ${money(l.emi*l.months)}`);
-    line(card,'span',`Paid ${n} of ${l.months} (${money(n*l.emi)}), left ${money(done?0:(l.months-n)*l.emi)}`);
-    line(card,'span',l.closed?`Closed on ${nice(l.closed)}`:`Ends ${nice(due(l,l.months-1))}`);
-    if(v==='active'){const next=months(l).find(i=>!l.paid[i]);tick(card,l,next)}
-    if(v==='history')for(const i of months(l))tick(card,l,i);
-    const row=document.createElement('div');row.className='row';card.append(row);
-    const sure=(b,fn)=>{if(b.textContent!=='Confirm'){b.textContent='Confirm';return}fn()};
-    if(v==='deleted'){
-      button(row,'Restore',()=>{const {deleted,...x}=l;put(x)});
-      button(row,'Delete forever',b=>sure(b,()=>deleteDoc(ref(l.id)).catch(fail)));
-    }else{
-      button(row,'History',()=>{pick=String(l.id);$('sview').value='history';render()});
-      if(!done)button(row,'Close loan',b=>sure(b,()=>put({...l,closed:today()})));
-      if(l.closed)button(row,'Reopen',()=>{const {closed,...x}=l;put(x)});
-      button(row,'Edit',()=>{sEdit=l.id;$('sname').value=l.person;$('samount').value=l.amount/100;$('semi').value=l.emi/100;$('smonths').value=l.months;$('sfirst').value=l.first;$('sTitle').textContent='Edit slice loan';$('scancel').hidden=false;$('sview').value='active';render();$('sform').scrollIntoView()});
-      button(row,'Delete',b=>sure(b,()=>put({...l,deleted:Date.now()})));
+    line(box,'h2',`To collect by this month end: ${money(open.reduce((t,l)=>t+months(l).filter(i=>!l.paid[i]&&due(l,i).slice(0,7)<=month).length*l.emi,0))}`);
+    const current=live.find(l=>String(l.id)===openId);
+    if(current){pick2(box,'Back',()=>{openId='';render()});detail(box,current);return}
+    const row=node(box,'div','row');
+    for(const [k,t] of [['name','By name'],['amount','By amount']]){button(row,t,()=>{sortBy=k;who='';render()});row.lastChild.className=sortBy===k?'go':''}
+    const show1=l=>()=>{openId=String(l.id);render()};
+    if(!live.length)line(box,'p','No loans yet. Use Add loan.');
+    else if(sortBy==='amount')for(const l of [...live].sort((a,b)=>b.amount-a.amount))pick2(box,`${money(l.amount)} - ${l.person} - ${status(l)}`,show1(l));
+    else{
+      const groups=new Map();for(const l of live)groups.set(key(l),[...(groups.get(key(l))||[]),l]);
+      for(const [k,list] of groups){
+        pick2(box,`${list[0].person}: ${list.length} loan${list.length>1?'s':''}, ${money(sum2(list))} left`,()=>{who=who===k?'':k;render()});
+        if(who===k){const sub=node(box,'div','sub');for(const l of list)pick2(sub,`${money(l.amount)} - ${status(l)}`,show1(l))}
+      }
     }
-    box.append(card);
+  }
+  if(stab==='pay'){
+    const end=today().slice(0,7);
+    if(!open.length)line(box,'p','No active loans.');
+    for(const l of open){
+      const i=months(l).find(i=>!l.paid[i]&&due(l,i).slice(0,7)<=end),card=node(box,'div','person');
+      line(card,'b',l.person);line(card,'span',`Loan ${money(l.amount)}, EMI ${money(l.emi)}`);
+      if(i===undefined)line(card,'span',status(l)==='Paid this month'?'Paid this month':'Nothing due this month');
+      else{line(card,'span',`Due ${nice(due(l,i))}`);payButton(card,l,i)}
+    }
+  }
+  if(stab==='history'){
+    const rows=live.flatMap(l=>months(l).filter(i=>l.paid[i]).map(i=>({l,i}))).sort((a,b)=>b.l.paid[b.i].localeCompare(a.l.paid[a.i])||due(b.l,b.i).localeCompare(due(a.l,a.i)));
+    if(!rows.length)line(box,'p','No payments marked yet.');
+    for(const {l,i} of rows){const card=node(box,'div','person');line(card,'b',`${l.person}, ${money(l.emi)}`);line(card,'span',`Loan ${money(l.amount)}, EMI ${i+1} of ${l.months}, due ${nice(due(l,i))}, marked paid ${nice(l.paid[i])}`)}
+  }
+  if(stab==='deleted'){
+    const bin=all.filter(l=>l.deleted);
+    if(!bin.length)line(box,'p','No deleted loans.');
+    for(const l of bin){
+      const card=node(box,'div','person');line(card,'b',`${l.person}, ${money(l.amount)}`);
+      const row=node(card,'div','row');
+      button(row,'Restore',()=>{const {deleted,...x}=l;put(x)});
+      button(row,'Delete forever',b=>sure(b,'Confirm',()=>deleteDoc(ref(l.id)).catch(fail)));
+    }
   }
 }
+for(const x of $('stabs').children)x.onclick=()=>{stab=x.dataset.s;openId='';if(stab!=='add')sReset();render()};
 function sReset(){sEdit=null;for(const i of ['sname','samount','semi','smonths','sfirst'])$(i).value='';$('sTitle').textContent='Add slice loan';$('scancel').hidden=true;$('smsg').textContent=''}
-$('sview').onchange=()=>render();
-$('scancel').onclick=sReset;
+$('scancel').onclick=()=>{sReset();stab='loans';render()};
 $('ssave').onclick=()=>{
   const person=$('sname').value.trim(),amount=Math.round($('samount').value*100),emi=Math.round($('semi').value*100),n=Number($('smonths').value),first=$('sfirst').value;
   if(!person||!(amount>0)||!(emi>0)||!Number.isInteger(n)||n<1||n>120||!first){$('smsg').textContent='Fill in all five fields. Months must be 1 to 120.';return}
@@ -336,7 +373,7 @@ let auth,db;
 try{const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app)}catch(e){}
 if(!auth||firebaseConfig.apiKey==='PASTE'){$('login').hidden=false;$('lmsg').textContent='Setup needed: paste your Firebase config into this file.'}
 else onAuthStateChanged(auth,u=>{
-  user=u;if(stop)stop();stop=null;data.list=[];filter=null;pick='';sReset();$('sview').value='active';tab='add';reset();render();
+  user=u;if(stop)stop();stop=null;data.list=[];filter=null;pick='';sReset();stab='loans';openId='';who='';tab='add';reset();render();
   $('login').hidden=!!u;$('app').hidden=!u;$('pass').value='';$('msg').textContent='';
   if(u)stop=onSnapshot(collection(db,'users',u.uid,'entries'),q=>{data.list=q.docs.map(d=>d.data());render()},()=>{$('msg').textContent='Could not load entries. Check your Firestore rules.'});
 });
