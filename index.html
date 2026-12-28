@@ -87,6 +87,9 @@ th{background:var(--main);color:var(--on)}
 .pay{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
 .pay button{flex:none}
 .pay .row{margin:0;flex:none}
+#ltabs button,#ltypes button{flex:1 1 30%}
+#ltypes button{flex-basis:45%}
+@media(max-width:600px){#tabs{flex-wrap:wrap}#tabs button{flex:1 1 30%}}
 </style>
 </head>
 <body>
@@ -99,8 +102,10 @@ th{background:var(--main);color:var(--on)}
 <header><h1>Cash book</h1><select id="cur" class="noprint" aria-label="Currency"><option>INR</option><option>AED</option><option>USD</option></select></header>
 <div class="bal">Current balance<b id="balance"></b><span id="totals"></span></div>
 
-<nav class="row noprint" id="tabs"><button data-tab="add">Add</button><button data-tab="entries">Entries</button><button data-tab="report">Report</button><button data-tab="slice">Slice</button><button data-tab="deleted">Deleted</button></nav>
+<nav class="row noprint" id="tabs"><button data-tab="add">Add</button><button data-tab="entries">Entries</button><button data-tab="report">Report</button><button data-tab="loan">Loans</button><button data-tab="slice">Slice</button><button data-tab="deleted">Deleted</button></nav>
 <div id="msg" role="status"></div>
+<nav class="row noprint" id="ltabs" hidden><button data-l="entry">Given / Got</button><button data-l="pending">Pending</button><button data-l="done">Completed</button></nav>
+<div class="row noprint" id="ltypes" hidden><button data-t="lent">I gave</button><button data-t="borrowed">I got</button><button data-t="got">They returned</button><button data-t="paid">I returned</button></div>
 <section id="tab-add" class="noprint">
 <h2 id="formTitle">Add entry</h2>
 <div class="grid">
@@ -166,7 +171,8 @@ const signed=e=>isIn(e)?e.paise:-e.paise;
 const fail=()=>{$('msg').textContent='Could not save to the database. Check your connection and Firestore rules.'};
 const ref=id=>doc(db,'users',user.uid,'entries',String(id));
 const sorted=()=>data.list.filter(e=>e.type!=='slice').sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
-let tab='add',loanView=false;
+let tab='add',loanView=false,lsub='entry',ltype='lent',typeKey='';
+const TYPES={debit:'Expense (money out)',credit:'Income (money in)',lent:'I gave (loan to them)',borrowed:'I got (loan from them)',got:'They returned my money',paid:'I returned their money'};
 const NAMES={lent:'Lent to',got:'Returned by',borrowed:'Borrowed from',paid:'Paid back to'};
 const isIn=e=>['credit','got','borrowed'].includes(e.type);
 const label=e=>NAMES[e.type]?`${NAMES[e.type]} ${e.person}${e.reason?' - '+e.reason:''}`:e.reason;
@@ -180,14 +186,22 @@ function people(list){
 function line(box,tag,text){const x=document.createElement(tag);x.textContent=text;box.append(x)}
 function loans(all){
   const box=$('loans'),ps=people(all).sort((a,b)=>a.name.localeCompare(b.name));box.textContent='';
-  for(const [title,a,b,c,d] of [['To receive (they owe me)','lent','got','borrowed','paid'],['To pay (I owe them)','borrowed','paid','lent','got']]){
-    const rows=ps.map(p=>({p,due:Math.max(p[a]-p[b],0)+Math.max(p[d]-p[c],0)})).filter(r=>r.due>0);
-    line(box,'h2',`${title}: ${money(rows.reduce((t,r)=>t+r.due,0))}`);
-    for(const {p,due} of rows){const card=document.createElement('div');card.className='person';line(card,'b',`${p.name}: ${money(due)} pending`);line(card,'span',`${a==='lent'?'Given':'Taken'} ${money(p[a])}, ${a==='lent'?'returned':'paid back'} ${money(p[b])}`);box.append(card)}
-    if(!rows.length)line(box,'p','Nothing pending.');
+  const get=p=>Math.max(p.lent-p.got,0)+Math.max(p.paid-p.borrowed,0),give=p=>Math.max(p.borrowed-p.paid,0)+Math.max(p.got-p.lent,0);
+  const card=(title,text)=>{const c=document.createElement('div');c.className='person';line(c,'b',title);line(c,'span',text);box.append(c)};
+  const info=p=>[p.lent||p.got?`I gave ${money(p.lent)}, they returned ${money(p.got)}`:'',p.borrowed||p.paid?`I got ${money(p.borrowed)}, I returned ${money(p.paid)}`:''].filter(Boolean).join('. ');
+  if(lsub==='pending'){
+    for(const [title,due] of [['I need to get',get],['I need to give',give]]){
+      const rows=ps.filter(p=>due(p)>0);
+      line(box,'h2',`${title}: ${money(rows.reduce((t,p)=>t+due(p),0))}`);
+      for(const p of rows)card(`${p.name}: ${money(due(p))} pending`,info(p));
+      if(!rows.length)line(box,'p','Nothing pending.');
+    }
+  }else{
+    const done=ps.filter(p=>!get(p)&&!give(p));
+    line(box,'h2','Completed');
+    for(const p of done)card(`${p.name} - Completed`,info(p));
+    if(!done.length)line(box,'p','Nothing completed yet.');
   }
-  const done=ps.filter(p=>p.lent===p.got&&p.borrowed===p.paid).map(p=>p.name);
-  if(done.length)line(box,'p','Settled: '+done.join(', '));
 }
 const nameSync=()=>{const l=!!NAMES[$('type').value];$('nameBox').hidden=!l;$('reason').placeholder=l?'Optional note':'Rent, salary, petrol'};
 function view(){
@@ -195,7 +209,8 @@ function view(){
   const all=sorted().filter(e=>!e.deleted).map(e=>({...e,bal:run+=signed(e)}));
   const f=filter;
   let shown=all;
-  if(tab==='deleted')shown=sorted().filter(e=>e.deleted);
+  if(tab==='loan')shown=all.filter(e=>e.type===ltype);
+  else if(tab==='deleted')shown=sorted().filter(e=>e.deleted);
   else if(tab==='report'&&f)shown=all.filter(e=>(!f.from||e.date>=f.from)&&(!f.to||e.date<=f.to)&&(!f.type||(isIn(e)?'credit':'debit')===f.type)&&label(e).toLowerCase().includes(f.text));
   return {all,shown};
 }
@@ -208,19 +223,24 @@ function render(){
   $('totals').textContent=`Money in ${money(c)}, money out ${money(d)}`;
   const rc=sum(shown,'credit'),rd=sum(shown,'debit');
   const report=tab==='report',bin=tab==='deleted';
+  const loanTab=tab==='loan',entry=loanTab&&lsub==='entry';
+  const key='all';
+  if(key!==typeKey){typeKey=key;const sel=$('type');sel.textContent='';for(const t of Object.keys(TYPES))sel.add(new Option(TYPES[t],t));nameSync()}
+  $('ltabs').hidden=!loanTab;$('ltypes').hidden=!entry;
+  for(const x of $('ltabs').children)x.className=x.dataset.l===lsub?'go':'';
+  for(const x of $('ltypes').children)x.className=x.dataset.t===ltype?'go':'';
   $('tab-add').hidden=tab!=='add';
   $('tab-report').hidden=!report;
   $('tab-slice').hidden=tab!=='slice';
   if(tab==='slice')slices();
-  $('list').hidden=tab==='slice'||tab==='add'||(report&&(loanView||!filter));
-  $('sub').hidden=!report;
-  if(report&&loanView)$('tab-report').hidden=true;
-  $('loans').hidden=!(report&&loanView);
-  loans(all);
+  $('list').hidden=tab==='slice'||tab==='add'||(loanTab&&!entry)||(report&&!filter);
+  $('sub').hidden=true;
+  $('loans').hidden=!(loanTab&&!entry);
+  if(loanTab&&!entry)loans(all);
   $('subCash').className=loanView?'':'go';$('subLoan').className=loanView?'go':'';
   $('people').textContent='';for(const p of people(all)){const o=document.createElement('option');o.value=p.name;$('people').append(o)}
   for(const x of $('tabs').children)x.className=x.dataset.tab===tab?'go':'';
-  $('listTitle').textContent=report?'Report':bin?'Deleted entries':'All entries';
+  $('listTitle').textContent=loanTab?TYPES[ltype]:report?'Report':bin?'Deleted entries':'All entries';
   $('summary').textContent=report&&filter?`${filter.from||'Start'} to ${filter.to||'today'}: ${shown.length} entries, credit ${money(rc)}, debit ${money(rd)}, net ${money(rc-rd)}`:'';
   $('rows').textContent='';
   for(const e of [...shown].reverse()){
@@ -234,7 +254,7 @@ function render(){
       button(td,'Restore',()=>setDoc(ref(e.id),plain).catch(fail));
       button(td,'Delete forever',b=>{if(b.textContent!=='Confirm'){b.textContent='Confirm';return}deleteDoc(ref(e.id)).catch(fail)});
     }else{
-      button(td,'Edit',()=>{editing=e.id;$('date').value=e.date;$('type').value=e.type;$('amount').value=e.paise/100;$('reason').value=e.reason;$('person').value=e.person||'';nameSync();$('formTitle').textContent='Edit entry';$('cancel').hidden=false;show('add')});
+      button(td,'Edit',()=>{tab='add';render();editing=e.id;$('date').value=e.date;$('type').value=e.type;$('amount').value=e.paise/100;$('reason').value=e.reason;$('person').value=e.person||'';nameSync();$('formTitle').textContent='Edit entry';$('cancel').hidden=false;$('formTitle').scrollIntoView()});
       button(td,'Delete',b=>{if(b.textContent!=='Confirm'){b.textContent='Confirm';return}if(editing===e.id)reset();setDoc(ref(e.id),{...plain,deleted:Date.now()}).catch(fail)});
     }
   }
@@ -283,7 +303,7 @@ function detail(box,l){
 }
 const rank=l=>l.rank??999;
 function slices(){
-  const box=$('sbox'),all=data.list.filter(e=>e.type==='slice').sort((a,b)=>rank(a)-rank(b)||a.person.localeCompare(b.person)||a.id-b.id);
+  const box=$('sbox'),all=data.list.filter(e=>e.type==='slice').sort((a,b)=>rank(a)-rank(b)||b.amount-a.amount||a.id-b.id);
   const live=all.filter(l=>!l.deleted),open=live.filter(l=>!isClosed(l)),key=l=>l.person.toLowerCase();
   box.textContent='';$('sform').hidden=stab!=='add';
   for(const x of $('stabs').children)x.className=x.dataset.s===stab?'go':'';
@@ -298,7 +318,7 @@ function slices(){
     for(const [k,t] of [['name','By name'],['amount','By amount']]){button(row,t,()=>{sortBy=k;who='';render()});row.lastChild.className=sortBy===k?'go':''}
     const show1=l=>()=>{openId=String(l.id);render()};
     if(!open.length)line(box,'p','No active loans. Use Add loan, or see Completed.');
-    else if(sortBy==='amount')for(const l of [...open].sort((a,b)=>rank(a)-rank(b)||b.amount-a.amount))pick2(box,`${money(l.amount)} - ${l.person} - ${status(l)}`,show1(l));
+    else if(sortBy==='amount')for(const l of open)pick2(box,`${money(l.amount)} - ${l.person} - ${status(l)}`,show1(l));
     else{
       const groups=new Map();for(const l of open)groups.set(key(l),[...(groups.get(key(l))||[]),l]);
       for(const [k,list] of groups){
@@ -359,7 +379,9 @@ $('ssave').onclick=()=>{
   put({paid:{},...old,id:sEdit||Date.now(),type:'slice',person,amount,emi,months:n,first});
   sReset();$('smsg').textContent='Saved.';
 };
-function show(t){tab=t;$('msg').textContent='';render()}
+function show(t){tab=t;reset();$('msg').textContent='';render()}
+for(const x of $('ltabs').children)x.onclick=()=>{lsub=x.dataset.l;reset();$('msg').textContent='';render()};
+for(const x of $('ltypes').children)x.onclick=()=>{ltype=x.dataset.t;reset();$('msg').textContent='';render()};
 for(const x of $('tabs').children)x.onclick=()=>show(x.dataset.tab);
 function reset(){editing=null;$('amount').value=$('reason').value=$('person').value='';nameSync();$('date').value=today();$('formTitle').textContent='Add entry';$('cancel').hidden=true}
 $('save').onclick=()=>{
