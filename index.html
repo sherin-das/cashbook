@@ -59,7 +59,7 @@ td:last-child{justify-content:flex-end}
 <div class="row"><button class="go" id="signin">Sign in</button><button id="signup">Create account</button></div>
 <div id="lmsg" role="status"></div></section>
 <div id="app" hidden>
-<div id="scrim" hidden></div><aside id="side"><p>Cash book</p><button data-tab="add" data-sub="">Add entry</button><button data-tab="entries" data-sub="">Entries</button><button data-tab="report" data-sub="">Report</button><button data-tab="deleted" data-sub="">Deleted</button><p>Loans</p><button data-tab="loan" data-sub="entry">Given / Got</button><button data-tab="loan" data-sub="pending">Pending</button><button data-tab="loan" data-sub="done">Completed</button><p>Slice</p><button data-tab="slice" data-sub="loans">Slice loans</button><button data-tab="slice" data-sub="add">Add loan</button><button data-tab="slice" data-sub="pay">Mark paid</button><button data-tab="slice" data-sub="done">Completed</button><button data-tab="slice" data-sub="priority">Priority</button><button data-tab="slice" data-sub="history">History</button><button data-tab="slice" data-sub="deleted">Deleted</button><p>Settings</p><select id="cur" aria-label="Currency"><option>INR</option><option>AED</option><option>USD</option></select><button id="signout">Sign out</button></aside>
+<div id="scrim" hidden></div><aside id="side"><p>Cash book</p><button data-tab="add" data-sub="">Add entry</button><button data-tab="entries" data-sub="">Entries</button><button data-tab="report" data-sub="">Report</button><button data-tab="deleted" data-sub="">Deleted</button><p>Loans</p><button data-tab="ladd" data-sub="">Add loan</button><button data-tab="loan" data-sub="entry">Given / Got</button><button data-tab="loan" data-sub="pending">Pending</button><button data-tab="loan" data-sub="done">Completed</button><p>Slice</p><button data-tab="slice" data-sub="loans">Slice loans</button><button data-tab="slice" data-sub="add">Add loan</button><button data-tab="slice" data-sub="pay">Mark paid</button><button data-tab="slice" data-sub="done">Completed</button><button data-tab="slice" data-sub="priority">Priority</button><button data-tab="slice" data-sub="history">History</button><button data-tab="slice" data-sub="deleted">Deleted</button><p>Settings</p><select id="cur" aria-label="Currency"><option>INR</option><option>AED</option><option>USD</option></select><button id="signout">Sign out</button></aside>
 <header><button id="menu" aria-label="Open menu">☰</button><h1 id="page">Add entry</h1></header>
 <div class="bal"><div class="two"><div>Slice<b id="bslice"></b></div><div>SBI<b id="bsbi"></b></div></div><span id="bcash"></span><span id="totals"></span></div>
 <div id="msg" role="status"></div>
@@ -202,10 +202,11 @@ function view(){
 const sum=(l,t)=>l.reduce((s,e)=>s+(counts(e)&&kind(e)===t?e.paise:0),0);
 function cell(tr,text,cls){const td=tr.insertCell();td.dataset.l=['Date','Details','In','Out','Balance',''][td.cellIndex];td.textContent=text;if(cls)td.className=cls;return td}
 function edit(e){
-  show('add');editing=e.id;
+  show(NAMES[e.type]?'ladd':'add');editing=e.id;
+  if(e.type==='sin'||e.type==='sout')$('type').add(new Option(TYPES[e.type],e.type));
   $('date').value=e.date;$('type').value=e.type;$('amount').value=e.paise/100;$('reason').value=e.reason;$('person').value=e.person||'';
   $('acct').value=acctOf(e);$('toacct').value=e.to||'SBI';$('acc').checked=counts(e);$('mark').checked=e.type!=='sin'||!!e.marks?.length;nameSync();
-  $('formTitle').textContent='Edit entry';$('cancel').hidden=false;
+  $('formTitle').textContent=NAMES[e.type]?'Edit loan':'Edit entry';$('cancel').hidden=false;
 }
 function render(){
   const {all,shown}=view(),c=sum(all,'credit'),d=sum(all,'debit');
@@ -215,15 +216,15 @@ function render(){
   const report=tab==='report',bin=tab==='deleted',loanTab=tab==='loan',entry=loanTab&&lsub==='entry';
   for(const x of document.querySelectorAll('[data-tab]')){
     const on=x.dataset.tab===tab&&(!x.dataset.sub||x.dataset.sub===(tab==='slice'?stab:lsub));
-    x.className=on?'go':'';if(on)$('page').textContent=(loanTab?'Loans: ':tab==='slice'?'Slice: ':'')+x.textContent;
+    x.className=on?'go':'';if(on)$('page').textContent=(loanTab||tab==='ladd'?'Loans: ':tab==='slice'?'Slice: ':'')+x.textContent;
   }
   $('ltypes').hidden=!entry;
   for(const x of $('ltypes').children)x.className=x.dataset.t===ltype?'go':'';
-  $('tab-add').hidden=tab!=='add';
+  $('tab-add').hidden=tab!=='add'&&tab!=='ladd';
   $('tab-report').hidden=!report;
   $('tab-slice').hidden=tab!=='slice';
   if(tab==='slice')slices();
-  $('list').hidden=tab==='slice'||tab==='add'||(loanTab&&!entry)||(report&&!filter);
+  $('list').hidden=tab==='slice'||tab==='add'||tab==='ladd'||(loanTab&&!entry)||(report&&!filter);
   $('loans').hidden=!(loanTab&&!entry);
   if(loanTab&&!entry)loans(all);
   $('listTitle').textContent=loanTab?TYPES[ltype]:report?'Report':bin?'Deleted entries':'All entries';
@@ -428,7 +429,13 @@ $('ssave').onclick=()=>{
 
 const drawer=o=>{$('side').classList.toggle('open',o);$('scrim').hidden=!o};
 $('menu').onclick=()=>drawer(true);$('scrim').onclick=()=>drawer(false);
-function reset(){editing=null;$('amount').value=$('reason').value=$('person').value='';$('acct').value='Slice';$('toacct').value='SBI';$('acc').checked=$('mark').checked=true;nameSync();$('date').value=today();$('formTitle').textContent='Add entry';$('cancel').hidden=true}
+function fillTypes(){
+  const sel=$('type'),add=(box,list)=>list.forEach(t=>box.append(new Option(TYPES[t],t)));
+  sel.textContent='';
+  if(tab==='ladd'){add(sel,['lent','borrowed','got','paid']);return}
+  add(sel,['debit','credit','xfer']);
+}
+function reset(){fillTypes();editing=null;$('amount').value=$('reason').value=$('person').value='';$('acct').value='Slice';$('toacct').value='SBI';$('acc').checked=$('mark').checked=true;nameSync();$('date').value=today();$('formTitle').textContent=tab==='ladd'?'Add loan':'Add entry';$('cancel').hidden=true}
 function show(t){closeSplit();tab=t;reset();$('msg').textContent='';render();scrollTo(0,0)}
 for(const x of document.querySelectorAll('[data-tab]'))x.onclick=()=>{
   const {tab:t,sub}=x.dataset;
@@ -473,10 +480,6 @@ $('csv').onclick=()=>{
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download='cash-report.csv';document.body.append(a);a.click();a.remove()
   }catch(e){$('msg').textContent='The file was not downloaded. Try again.'}
 };
-for(const [g,list] of [['',['debit','credit','xfer']],['Loan',['lent','borrowed','got','paid']],['Slice',['sin','sout']]]){
-  let box=$('type');if(g){box=document.createElement('optgroup');box.label=g;$('type').append(box)}
-  for(const t of list)box.append(new Option(TYPES[t],t));
-}
 reset();
 let auth,db;
 try{const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app)}catch(e){}
