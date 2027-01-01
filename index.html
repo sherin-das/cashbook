@@ -40,6 +40,7 @@ td:only-child::before{content:none}td:empty{display:none}
 td:last-child{justify-content:flex-end}
 .in{color:var(--in)}.out{color:var(--out)}
 #msg,#lmsg,#smsg{color:var(--main);min-height:1.4em;margin:6px 0}
+#stabs button{flex:1 1 30%}
 #side{position:fixed;z-index:3;top:0;bottom:0;left:0;width:250px;overflow-y:auto;background:var(--card);border-right:1px solid var(--line);padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(12px + env(safe-area-inset-bottom,0px));transform:translateX(-100%);visibility:hidden;transition:.2s}
 #side.open{transform:none;visibility:visible}
 #side button{display:block;width:100%;text-align:left;border:0;margin:2px 0}
@@ -56,7 +57,7 @@ td:last-child{justify-content:flex-end}
 <div class="row"><button class="go" id="signin">Sign in</button><button id="signup">Create account</button></div>
 <div id="lmsg" role="status"></div></section>
 <div id="app" hidden>
-<div id="scrim" hidden></div><aside id="side"><button data-tab="add" data-sub="">Add entry</button><button data-tab="entries" data-sub="">Entries</button><button data-tab="report" data-sub="">Report</button><button data-tab="deleted" data-sub="">Deleted</button><p>Loans</p><button data-tab="loan" data-sub="entry">Given / Got</button><button data-tab="loan" data-sub="pending">Pending</button><button data-tab="loan" data-sub="done">Completed</button><p>Slice</p><button data-tab="slice" data-sub="loans">Slice loans</button><button data-tab="slice" data-sub="add">Add slice loan</button><button data-tab="slice" data-sub="pay">Mark paid</button><button data-tab="slice" data-sub="done">Completed loans</button><button data-tab="slice" data-sub="priority">Priority</button><button data-tab="slice" data-sub="history">History</button><button data-tab="slice" data-sub="deleted">Deleted loans</button><p>Settings</p><select id="cur" aria-label="Currency"><option>INR</option><option>AED</option><option>USD</option></select><button id="signout">Sign out</button></aside>
+<div id="scrim" hidden></div><aside id="side"><button data-tab="add" data-sub="">Add entry</button><button data-tab="entries" data-sub="">Entries</button><button data-tab="report" data-sub="">Report</button><button data-tab="deleted" data-sub="">Deleted</button><p>Loans</p><button data-tab="loan" data-sub="entry">Given / Got</button><button data-tab="loan" data-sub="pending">Pending</button><button data-tab="loan" data-sub="done">Completed</button><button data-tab="slice" data-sub="">Slice</button><p>Settings</p><select id="cur" aria-label="Currency"><option>INR</option><option>AED</option><option>USD</option></select><button id="signout">Sign out</button></aside>
 <header><button id="menu" aria-label="Open menu">☰</button><h1 id="page">Add entry</h1></header>
 <div class="bal">Current balance<b id="balance"></b><span id="totals"></span><span id="accts"></span></div>
 <div id="msg" role="status"></div>
@@ -86,6 +87,7 @@ td:last-child{justify-content:flex-end}
 <div class="row"><button class="go" id="report">Show report</button><button id="clear">Show all</button><button id="csv">Download CSV</button></div>
 </section>
 <section id="tab-slice" hidden>
+<nav class="row" id="stabs"><button data-s="loans">Loans</button><button data-s="add">Add loan</button><button data-s="pay">Mark paid</button><button data-s="done">Completed</button><button data-s="priority">Priority</button><button data-s="history">History</button><button data-s="deleted">Deleted</button></nav>
 <div id="sbox"></div>
 <div id="sform"><h2 id="sTitle">Add slice loan</h2>
 <div class="grid">
@@ -203,7 +205,7 @@ function render(){
   $('accts').textContent=['Slice','SBI','Cash'].map(a=>`${a} ${money(all.filter(e=>acctOf(e)===a).reduce((t,e)=>t+signed(e),0))}`).join(', ');
   const report=tab==='report',bin=tab==='deleted',loanTab=tab==='loan',entry=loanTab&&lsub==='entry';
   for(const x of $('side').querySelectorAll('[data-tab]')){
-    const on=x.dataset.tab===tab&&(!x.dataset.sub||x.dataset.sub===(tab==='slice'?stab:lsub));
+    const on=x.dataset.tab===tab&&(!x.dataset.sub||x.dataset.sub===lsub);
     x.className=on?'go':'';if(on)$('page').textContent=x.textContent;
   }
   $('ltypes').hidden=!entry;
@@ -303,6 +305,7 @@ function slices(){
   const box=$('sbox'),all=data.list.filter(e=>e.type==='slice').sort((a,b)=>rank(a)-rank(b)||b.amount-a.amount||a.id-b.id);
   const live=all.filter(l=>!l.deleted),open=live.filter(l=>!isClosed(l)),key=l=>l.person.toLowerCase();
   box.textContent='';$('sform').hidden=stab!=='add';
+  for(const x of $('stabs').children)x.className=x.dataset.s===stab?'go':'';
   if(stab==='add')fill($('spick'),$('sname'));
   const current=live.find(l=>String(l.id)===openId);
   if((stab==='loans'||stab==='done')&&current){pick2(box,'Back',()=>{openId='';render()});detail(box,current);return}
@@ -315,7 +318,7 @@ function slices(){
     const row=node(box,'div','row');
     for(const [k,t] of [['name','By name'],['amount','By amount']]){const b=button(row,t,()=>{sortBy=k;who='';render()});b.className=sortBy===k?'go':''}
     const open1=l=>()=>{openId=String(l.id);render()};
-    if(!open.length)line(box,'p','No active loans. Use Add slice loan, or see Completed loans.');
+    if(!open.length)line(box,'p','No active loans. Use Add loan, or see Completed.');
     else if(sortBy==='amount')for(const l of open)pick2(box,`${money(l.amount)} - ${l.person} - ${status(l)}`,open1(l));
     else{
       const groups=new Map();for(const l of open)groups.set(key(l),[...(groups.get(key(l))||[]),l]);
@@ -381,9 +384,10 @@ function reset(){editing=null;$('amount').value=$('reason').value=$('person').va
 function show(t){tab=t;reset();$('msg').textContent='';render();scrollTo(0,0)}
 for(const x of $('side').querySelectorAll('[data-tab]'))x.onclick=()=>{
   const {tab:t,sub}=x.dataset;
-  if(t==='slice'){stab=sub;openId='';sReset()}else if(sub)lsub=sub;
+  if(t==='slice'){stab='loans';openId='';who='';sReset()}else if(sub)lsub=sub;
   drawer(false);show(t);
 };
+for(const x of $('stabs').children)x.onclick=()=>{stab=x.dataset.s;openId='';if(stab!=='add')sReset();render()};
 for(const x of $('ltypes').children)x.onclick=()=>{ltype=x.dataset.t;render()};
 for(const [sel,input] of [['pick','person'],['spick','sname']])$(sel).onchange=()=>{$(input).value=$(sel).value;$(input).hidden=!!$(sel).value;if(!$(sel).value)$(input).focus()};
 $('save').onclick=()=>{
