@@ -57,10 +57,12 @@ td:last-child{justify-content:flex-end}
 <div class="row"><button class="go" id="signin">Sign in</button><button id="signup">Create account</button></div>
 <div id="lmsg" role="status"></div></section>
 <div id="app" hidden>
-<div id="scrim" hidden></div><aside id="side"><button data-tab="add" data-sub="">Add entry</button><button data-tab="entries" data-sub="">Entries</button><button data-tab="report" data-sub="">Report</button><button data-tab="deleted" data-sub="">Deleted</button><p>Loans</p><button data-tab="loan" data-sub="entry">Given / Got</button><button data-tab="loan" data-sub="pending">Pending</button><button data-tab="loan" data-sub="done">Completed</button><button data-tab="slice" data-sub="">Slice</button><p>Settings</p><select id="cur" aria-label="Currency"><option>INR</option><option>AED</option><option>USD</option></select><button id="signout">Sign out</button></aside>
+<div id="scrim" hidden></div><aside id="side"><button data-tab="entries" data-sub="">Entries</button><button data-tab="report" data-sub="">Report</button><button data-tab="deleted" data-sub="">Deleted</button><button data-tab="slice" data-sub="">Slice</button><p>Settings</p><select id="cur" aria-label="Currency"><option>INR</option><option>AED</option><option>USD</option></select><button id="signout">Sign out</button></aside>
 <header><button id="menu" aria-label="Open menu">☰</button><h1 id="page">Add entry</h1></header>
+<nav class="row" id="main"><button data-tab="add" data-sub="">Add entry</button><button data-tab="loan" data-sub="entry">Loans</button></nav>
 <div class="bal">Current balance<b id="balance"></b><span id="totals"></span><span id="accts"></span></div>
 <div id="msg" role="status"></div>
+<nav class="row" id="lnav" hidden><button data-tab="loan" data-sub="entry">Given / Got</button><button data-tab="loan" data-sub="pending">Pending</button><button data-tab="loan" data-sub="done">Completed</button></nav>
 <div class="row" id="ltypes" hidden><button data-t="lent">I gave</button><button data-t="borrowed">I got</button><button data-t="got">They returned</button><button data-t="paid">I returned</button></div>
 <section id="tab-add">
 <h2 id="formTitle">Add entry</h2>
@@ -70,7 +72,8 @@ td:last-child{justify-content:flex-end}
 <div id="nameBox" hidden><label>Person name<select id="pick"></select></label><input id="person" maxlength="60" placeholder="Type new name" aria-label="New person name"></div>
 <label>Amount<input type="number" id="amount" min="0.01" step="0.01" inputmode="decimal"></label>
 <label>Reason<input id="reason" maxlength="120"></label>
-<label id="acctBox">Account<select id="acct"><option>Slice</option><option>SBI</option><option>Cash</option></select></label>
+<label id="acctBox"><span id="acctLabel">Account</span><select id="acct"><option>Slice</option><option>SBI</option><option>Cash</option></select></label>
+<label id="toBox" hidden>To account<select id="toacct"><option>Slice</option><option selected>SBI</option><option>Cash</option></select></label>
 </div>
 <label class="tick" id="accBox" hidden><input type="checkbox" id="acc" checked>Reflect in account</label>
 <label class="tick" id="markBox" hidden><input type="checkbox" id="mark" checked>Mark their EMIs paid</label>
@@ -80,7 +83,7 @@ td:last-child{justify-content:flex-end}
 <div class="grid">
 <label>From<input type="date" id="from"></label>
 <label>To<input type="date" id="to"></label>
-<label>Type<select id="ftype"><option value="">All</option><option value="credit">Money in</option><option value="debit">Money out</option></select></label>
+<label>Type<select id="ftype"><option value="">All</option><option value="credit">Money in</option><option value="debit">Money out</option><option value="xfer">Transfers</option></select></label>
 <label>Account<select id="facct"><option value="">All</option><option>Slice</option><option>SBI</option><option>Cash</option></select></label>
 <label>Name or reason contains<input id="freason"></label>
 </div>
@@ -124,16 +127,19 @@ let data={cur:localStorage.getItem('cur')||'INR',list:[]},filter=null,editing=nu
 let tab='add',lsub='entry',ltype='lent',stab='loans',sortBy='name',who='',openId='',sEdit=null,full=false;
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const money=p=>new Intl.NumberFormat('en-IN',{style:'currency',currency:data.cur}).format(p/100);
-const TYPES={debit:'Expense (money out)',credit:'Income (money in)',sin:'Slice: amount received',sout:'Slice: amount paid',lent:'I gave (loan to them)',borrowed:'I got (loan from them)',got:'They returned my money',paid:'I returned their money'};
+const TYPES={debit:'Expense (money out)',credit:'Income (money in)',xfer:'Transfer between accounts',sin:'Slice: amount received',sout:'Slice: amount paid',lent:'I gave (loan to them)',borrowed:'I got (loan from them)',got:'They returned my money',paid:'I returned their money'};
 const NAMES={lent:'Lent to',got:'Returned by',borrowed:'Borrowed from',paid:'Paid back to'};
 const isIn=e=>['credit','got','borrowed','sin'].includes(e.type);
 const counts=e=>e.acc!==false,acctOf=e=>e.acct||'Slice';
-const signed=e=>counts(e)?(isIn(e)?e.paise:-e.paise):0;
+const isX=e=>e.type==='xfer';
+const kind=e=>isX(e)?'xfer':isIn(e)?'credit':'debit';
+const effect=(e,a)=>isX(e)?(e.to===a?e.paise:0)-(acctOf(e)===a?e.paise:0):acctOf(e)===a?signed(e):0;
+const signed=e=>counts(e)&&!isX(e)?(isIn(e)?e.paise:-e.paise):0;
 const fail=()=>{$('msg').textContent='Could not save to the database. Check your connection and Firestore rules.'};
 const ref=id=>doc(db,'users',user.uid,'entries',String(id));
 const put=l=>setDoc(ref(l.id),l).catch(fail);
 const sorted=()=>data.list.filter(e=>e.type!=='slice').sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
-const label=e=>{const note=e.reason?' - '+e.reason:'';return NAMES[e.type]?`${NAMES[e.type]} ${e.person}${note}`:e.type==='sin'?`Slice received from ${e.person}${note}`:e.type==='sout'?`Paid to Slice${note}`:e.reason};
+const label=e=>{const note=e.reason?' - '+e.reason:'';if(isX(e))return `Transfer ${acctOf(e)} to ${e.to}${note}`;return NAMES[e.type]?`${NAMES[e.type]} ${e.person}${note}`:e.type==='sin'?`Slice received from ${e.person}${note}`:e.type==='sout'?`Paid to Slice${note}`:e.reason};
 function line(box,tag,text){const x=document.createElement(tag);x.textContent=text;box.append(x)}
 const node=(box,tag,cls)=>{const x=document.createElement(tag);if(cls)x.className=cls;box.append(x);return x};
 function button(parent,text,fn){const b=node(parent,'button');b.textContent=text;b.onclick=()=>fn(b);return b}
@@ -150,7 +156,8 @@ function nameSync(){
   const t=$('type').value,l=!!NAMES[t],need=l||t==='sin';
   $('nameBox').hidden=!need;$('accBox').hidden=!l;$('markBox').hidden=t!=='sin';
   $('acctBox').hidden=l&&!$('acc').checked;
-  $('reason').placeholder=need||t==='sout'?'Optional note':'Rent, salary, petrol';
+  $('toBox').hidden=t!=='xfer';$('acctLabel').textContent=t==='xfer'?'From account':'Account';
+  $('reason').placeholder=need||t==='sout'||t==='xfer'?'Optional note':'Rent, salary, petrol';
   fill($('pick'),$('person'));
 }
 
@@ -187,27 +194,28 @@ function view(){
   let shown=all.filter(counts);
   if(tab==='loan')shown=all.filter(e=>e.type===ltype);
   else if(tab==='deleted')shown=sorted().filter(e=>e.deleted);
-  else if(tab==='report'&&f)shown=shown.filter(e=>(!f.from||e.date>=f.from)&&(!f.to||e.date<=f.to)&&(!f.type||(isIn(e)?'credit':'debit')===f.type)&&(!f.acct||acctOf(e)===f.acct)&&label(e).toLowerCase().includes(f.text));
+  else if(tab==='report'&&f)shown=shown.filter(e=>(!f.from||e.date>=f.from)&&(!f.to||e.date<=f.to)&&(!f.type||kind(e)===f.type)&&(!f.acct||acctOf(e)===f.acct||e.to===f.acct)&&label(e).toLowerCase().includes(f.text));
   return {all,shown};
 }
-const sum=(l,t)=>l.reduce((s,e)=>s+(counts(e)&&(isIn(e)?'credit':'debit')===t?e.paise:0),0);
+const sum=(l,t)=>l.reduce((s,e)=>s+(counts(e)&&kind(e)===t?e.paise:0),0);
 function cell(tr,text,cls){const td=tr.insertCell();td.dataset.l=['Date','Details','In','Out','Balance',''][td.cellIndex];td.textContent=text;if(cls)td.className=cls;return td}
 function edit(e){
   show('add');editing=e.id;
   $('date').value=e.date;$('type').value=e.type;$('amount').value=e.paise/100;$('reason').value=e.reason;$('person').value=e.person||'';
-  $('acct').value=acctOf(e);$('acc').checked=counts(e);$('mark').checked=e.type!=='sin'||!!e.marks?.length;nameSync();
+  $('acct').value=acctOf(e);$('toacct').value=e.to||'SBI';$('acc').checked=counts(e);$('mark').checked=e.type!=='sin'||!!e.marks?.length;nameSync();
   $('formTitle').textContent='Edit entry';$('cancel').hidden=false;
 }
 function render(){
   const {all,shown}=view(),c=sum(all,'credit'),d=sum(all,'debit');
   $('balance').textContent=money(c-d);
   $('totals').textContent=`Money in ${money(c)}, money out ${money(d)}`;
-  $('accts').textContent=['Slice','SBI','Cash'].map(a=>`${a} ${money(all.filter(e=>acctOf(e)===a).reduce((t,e)=>t+signed(e),0))}`).join(', ');
+  $('accts').textContent=['Slice','SBI','Cash'].map(a=>`${a} ${money(all.reduce((t,e)=>t+effect(e,a),0))}`).join(', ');
   const report=tab==='report',bin=tab==='deleted',loanTab=tab==='loan',entry=loanTab&&lsub==='entry';
-  for(const x of $('side').querySelectorAll('[data-tab]')){
-    const on=x.dataset.tab===tab&&(!x.dataset.sub||x.dataset.sub===lsub);
-    x.className=on?'go':'';if(on)$('page').textContent=x.textContent;
+  for(const x of document.querySelectorAll('[data-tab]')){
+    const on=x.dataset.tab===tab&&(x.parentNode.id==='main'||!x.dataset.sub||x.dataset.sub===lsub);
+    x.className=on?'go':'';if(on)$('page').textContent=loanTab?'Loans':x.textContent;
   }
+  $('lnav').hidden=!loanTab;
   $('ltypes').hidden=!entry;
   for(const x of $('ltypes').children)x.className=x.dataset.t===ltype?'go':'';
   $('tab-add').hidden=tab!=='add';
@@ -219,13 +227,13 @@ function render(){
   if(loanTab&&!entry)loans(all);
   $('listTitle').textContent=loanTab?TYPES[ltype]:report?'Report':bin?'Deleted entries':'All entries';
   const rc=sum(shown,'credit'),rd=sum(shown,'debit');
-  $('summary').textContent=report&&filter?`${filter.from||'Start'} to ${filter.to||'today'}: ${shown.length} entries, credit ${money(rc)}, debit ${money(rd)}, net ${money(rc-rd)}`:'';
+  $('summary').textContent=report&&filter?`${filter.from||'Start'} to ${filter.to||'today'}: ${shown.length} entries, credit ${money(rc)}, debit ${money(rd)}, net ${money(rc-rd)}`+(filter.acct?`, transfers for ${filter.acct} ${money(shown.reduce((t,e)=>t+(isX(e)?effect(e,filter.acct):0),0))}`:''):'';
   $('rows').textContent='';
   for(const e of [...shown].reverse()){
     const tr=$('rows').insertRow();
-    cell(tr,e.date);cell(tr,`${label(e)} (${counts(e)?acctOf(e):'not in account'})`);
+    cell(tr,e.date);cell(tr,isX(e)?label(e):`${label(e)} (${counts(e)?acctOf(e):'not in account'})`);
     cell(tr,isIn(e)?money(e.paise):'','in');
-    cell(tr,isIn(e)?'':money(e.paise),'out');
+    const o=cell(tr,isIn(e)?'':money(e.paise),isX(e)?'':'out');if(isX(e))o.dataset.l='Moved';
     cell(tr,bin||!counts(e)?'':money(e.bal));
     const td=cell(tr,''),{bal,deleted,...plain}=e;
     if(bin){
@@ -380,9 +388,9 @@ $('ssave').onclick=()=>{
 
 const drawer=o=>{$('side').classList.toggle('open',o);$('scrim').hidden=!o};
 $('menu').onclick=()=>drawer(true);$('scrim').onclick=()=>drawer(false);
-function reset(){editing=null;$('amount').value=$('reason').value=$('person').value='';$('acct').value='Slice';$('acc').checked=$('mark').checked=true;nameSync();$('date').value=today();$('formTitle').textContent='Add entry';$('cancel').hidden=true}
+function reset(){editing=null;$('amount').value=$('reason').value=$('person').value='';$('acct').value='Slice';$('toacct').value='SBI';$('acc').checked=$('mark').checked=true;nameSync();$('date').value=today();$('formTitle').textContent='Add entry';$('cancel').hidden=true}
 function show(t){tab=t;reset();$('msg').textContent='';render();scrollTo(0,0)}
-for(const x of $('side').querySelectorAll('[data-tab]'))x.onclick=()=>{
+for(const x of document.querySelectorAll('[data-tab]'))x.onclick=()=>{
   const {tab:t,sub}=x.dataset;
   if(t==='slice'){stab='loans';openId='';who='';sReset()}else if(sub)lsub=sub;
   drawer(false);show(t);
@@ -393,8 +401,12 @@ for(const [sel,input] of [['pick','person'],['spick','sname']])$(sel).onchange=(
 $('save').onclick=()=>{
   const paise=Math.round(parseFloat($('amount').value)*100),reason=$('reason').value.trim(),date=$('date').value;
   const type=$('type').value,loan=!!NAMES[type],need=loan||type==='sin',person=need?$('person').value.trim():'';
-  if(!date||!(paise>0)||(need&&!person)||(!need&&type!=='sout'&&!reason)){$('msg').textContent=need?'Enter a date, person name and an amount above 0.':'Enter a date, an amount above 0 and a reason.';return}
+  if(!date||!(paise>0)||(need&&!person)||(!need&&type!=='sout'&&type!=='xfer'&&!reason)){$('msg').textContent=need?'Enter a date, person name and an amount above 0.':'Enter a date, an amount above 0 and a reason.';return}
   const entry={id:editing||Date.now(),date,type,paise,reason,person,acct:$('acct').value,acc:loan?$('acc').checked:true};
+  if(type==='xfer'){
+    entry.to=$('toacct').value;
+    if(entry.to===entry.acct){$('msg').textContent='Choose two different accounts.';return}
+  }
   setMarks(data.list.find(x=>x.id===entry.id)?.marks,false);
   let note='Saved.';
   if(type==='sin'&&$('mark').checked){
@@ -412,7 +424,7 @@ $('cur').value=data.cur;
 $('cur').onchange=()=>{data.cur=$('cur').value;localStorage.setItem('cur',data.cur);render()};
 $('csv').onclick=()=>{
   const q=v=>{v=String(v);if(/^[=+\-@]/.test(v)&&isNaN(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
-  const rows=[['Date','Reason','Account','Credit','Debit','Balance'],...view().shown.map(e=>[e.date,label(e),counts(e)?acctOf(e):'Not in account',isIn(e)?e.paise/100:'',isIn(e)?'':e.paise/100,e.bal/100])];
+  const rows=[['Date','Reason','Account','Credit','Debit','Transfer','Balance'],...view().shown.map(e=>[e.date,label(e),isX(e)?`${acctOf(e)} to ${e.to}`:counts(e)?acctOf(e):'Not in account',isIn(e)?e.paise/100:'',isIn(e)||isX(e)?'':e.paise/100,isX(e)?e.paise/100:'',e.bal/100])];
   const text='\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n');
   try{
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download='cash-report.csv';document.body.append(a);a.click();a.remove()
