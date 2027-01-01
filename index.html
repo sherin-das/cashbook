@@ -23,12 +23,14 @@ button.go{background:var(--main);color:var(--on);border-color:var(--main);font-w
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.row button{flex:1}
 .bal{background:#15172b;color:#fff;border-radius:16px;padding:18px;margin:12px 0;text-align:center}
-.bal b{display:block;font-size:2.4rem;overflow-wrap:anywhere}
+.bal b{display:block;font-size:clamp(1.25rem,6vw,2rem);overflow-wrap:anywhere}
+.two{display:grid;grid-template-columns:1fr 1fr;margin-bottom:8px}.two>div{min-width:0;padding:0 6px}.two>div+div{border-left:1px solid #fff4}
 .bal span{display:block;font-size:.85rem;opacity:.85}
-#tab-add,#tab-report,#login,.person{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+#tab-add,#tab-report,#split,#login,.person{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
 .person{overflow-wrap:anywhere}.person b,.person>span{display:block}
 .tick{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:8px}
 .tick input{width:22px;height:22px;min-height:0;margin:0;flex:none;accent-color:var(--main)}
+.srow{padding:8px 0;border-bottom:1px solid var(--line)}.srow input,.srow select,.srow button{margin-top:6px}
 .item{display:block;width:100%;text-align:left;margin:6px 0}.sub{margin-left:18px}
 .pay{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
 .pay button{flex:none}.pay .row{margin:0}
@@ -40,12 +42,12 @@ td:only-child::before{content:none}td:empty{display:none}
 td:last-child{justify-content:flex-end}
 .in{color:var(--in)}.out{color:var(--out)}
 #msg,#lmsg,#smsg{color:var(--main);min-height:1.4em;margin:6px 0}
-#stabs button{flex:1 1 30%}
 #side{position:fixed;z-index:3;top:0;bottom:0;left:0;width:250px;overflow-y:auto;background:var(--card);border-right:1px solid var(--line);padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(12px + env(safe-area-inset-bottom,0px));transform:translateX(-100%);visibility:hidden;transition:.2s}
 #side.open{transform:none;visibility:visible}
 #side button{display:block;width:100%;text-align:left;border:0;margin:2px 0}
 #side button.go{background:var(--main)}
-#side p{margin:14px 10px 4px;font-size:.85rem;opacity:.6}
+#side p{margin:14px 0 4px;padding:10px 10px 0;border-top:1px solid var(--line);font-weight:700}#side p:first-child{margin-top:0;border:0;padding-top:0}
+#side button[data-tab]{padding-left:22px}
 #scrim{position:fixed;inset:0;z-index:2;background:#0007}
 @media(min-width:900px){#side{transform:none;visibility:visible}#app{padding-left:250px}#menu,#scrim{display:none}}
 </style>
@@ -57,13 +59,11 @@ td:last-child{justify-content:flex-end}
 <div class="row"><button class="go" id="signin">Sign in</button><button id="signup">Create account</button></div>
 <div id="lmsg" role="status"></div></section>
 <div id="app" hidden>
-<div id="scrim" hidden></div><aside id="side"><button data-tab="entries" data-sub="">Entries</button><button data-tab="report" data-sub="">Report</button><button data-tab="deleted" data-sub="">Deleted</button><button data-tab="slice" data-sub="">Slice</button><p>Settings</p><select id="cur" aria-label="Currency"><option>INR</option><option>AED</option><option>USD</option></select><button id="signout">Sign out</button></aside>
+<div id="scrim" hidden></div><aside id="side"><p>Cash book</p><button data-tab="add" data-sub="">Add entry</button><button data-tab="entries" data-sub="">Entries</button><button data-tab="report" data-sub="">Report</button><button data-tab="deleted" data-sub="">Deleted</button><p>Loans</p><button data-tab="loan" data-sub="entry">Given / Got</button><button data-tab="loan" data-sub="pending">Pending</button><button data-tab="loan" data-sub="done">Completed</button><p>Slice</p><button data-tab="slice" data-sub="loans">Slice loans</button><button data-tab="slice" data-sub="add">Add loan</button><button data-tab="slice" data-sub="pay">Mark paid</button><button data-tab="slice" data-sub="done">Completed</button><button data-tab="slice" data-sub="priority">Priority</button><button data-tab="slice" data-sub="history">History</button><button data-tab="slice" data-sub="deleted">Deleted</button><p>Settings</p><select id="cur" aria-label="Currency"><option>INR</option><option>AED</option><option>USD</option></select><button id="signout">Sign out</button></aside>
 <header><button id="menu" aria-label="Open menu">☰</button><h1 id="page">Add entry</h1></header>
-<nav class="row" id="main"><button data-tab="add" data-sub="">Add entry</button><button data-tab="loan" data-sub="entry">Loans</button></nav>
-<div class="bal">Current balance<b id="balance"></b><span id="totals"></span><span id="accts"></span></div>
+<div class="bal"><div class="two"><div>Slice<b id="bslice"></b></div><div>SBI<b id="bsbi"></b></div></div><span id="bcash"></span><span id="totals"></span></div>
 <div id="msg" role="status"></div>
-<nav class="row" id="lnav" hidden><button data-tab="loan" data-sub="entry">Given / Got</button><button data-tab="loan" data-sub="pending">Pending</button><button data-tab="loan" data-sub="done">Completed</button></nav>
-<div class="row" id="ltypes" hidden><button data-t="lent">I gave</button><button data-t="borrowed">I got</button><button data-t="got">They returned</button><button data-t="paid">I returned</button></div>
+<div class="row" id="ltypes" hidden><button data-t="lent">I gave loan</button><button data-t="borrowed">They gave me</button><button data-t="got">They paid</button><button data-t="paid">I paid</button></div>
 <section id="tab-add">
 <h2 id="formTitle">Add entry</h2>
 <div class="grid">
@@ -90,7 +90,6 @@ td:last-child{justify-content:flex-end}
 <div class="row"><button class="go" id="report">Show report</button><button id="clear">Show all</button><button id="csv">Download CSV</button></div>
 </section>
 <section id="tab-slice" hidden>
-<nav class="row" id="stabs"><button data-s="loans">Loans</button><button data-s="add">Add loan</button><button data-s="pay">Mark paid</button><button data-s="done">Completed</button><button data-s="priority">Priority</button><button data-s="history">History</button><button data-s="deleted">Deleted</button></nav>
 <div id="sbox"></div>
 <div id="sform"><h2 id="sTitle">Add slice loan</h2>
 <div class="grid">
@@ -103,6 +102,9 @@ td:last-child{justify-content:flex-end}
 <div class="row"><button class="go" id="ssave">Save loan</button><button id="scancel" hidden>Cancel edit</button></div>
 <div id="smsg" role="status"></div></div>
 </section>
+<section id="split" hidden><h2 id="splitTitle"></h2><div id="splitRows"></div>
+<div class="row"><button id="splitAdd">Add person</button></div><p id="splitSum" role="status"></p>
+<div class="row"><button class="go" id="splitSave">Save split</button><button id="splitCancel">Cancel</button></div></section>
 <div id="loans" hidden></div>
 <div id="list">
 <h2 id="listTitle">All entries</h2>
@@ -127,7 +129,7 @@ let data={cur:localStorage.getItem('cur')||'INR',list:[]},filter=null,editing=nu
 let tab='add',lsub='entry',ltype='lent',stab='loans',sortBy='name',who='',openId='',sEdit=null,full=false;
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const money=p=>new Intl.NumberFormat('en-IN',{style:'currency',currency:data.cur}).format(p/100);
-const TYPES={debit:'Expense (money out)',credit:'Income (money in)',xfer:'Transfer between accounts',sin:'Slice: amount received',sout:'Slice: amount paid',lent:'I gave (loan to them)',borrowed:'I got (loan from them)',got:'They returned my money',paid:'I returned their money'};
+const TYPES={debit:'Expense (money out)',credit:'Income (money in)',xfer:'Transfer between accounts',sin:'Slice: amount received',sout:'Slice: amount paid',lent:'I gave loan to them',borrowed:'They gave loan to me',got:'They paid their loan',paid:'I paid their loan'};
 const NAMES={lent:'Lent to',got:'Returned by',borrowed:'Borrowed from',paid:'Paid back to'};
 const isIn=e=>['credit','got','borrowed','sin'].includes(e.type);
 const counts=e=>e.acc!==false,acctOf=e=>e.acct||'Slice';
@@ -207,15 +209,14 @@ function edit(e){
 }
 function render(){
   const {all,shown}=view(),c=sum(all,'credit'),d=sum(all,'debit');
-  $('balance').textContent=money(c-d);
-  $('totals').textContent=`Money in ${money(c)}, money out ${money(d)}`;
-  $('accts').textContent=['Slice','SBI','Cash'].map(a=>`${a} ${money(all.reduce((t,e)=>t+effect(e,a),0))}`).join(', ');
+  const acc=a=>money(all.reduce((t,e)=>t+effect(e,a),0));
+  $('bslice').textContent=acc('Slice');$('bsbi').textContent=acc('SBI');$('bcash').textContent=`Cash ${acc('Cash')}`;
+  $('totals').textContent=`Total ${money(c-d)}, money in ${money(c)}, money out ${money(d)}`;
   const report=tab==='report',bin=tab==='deleted',loanTab=tab==='loan',entry=loanTab&&lsub==='entry';
   for(const x of document.querySelectorAll('[data-tab]')){
-    const on=x.dataset.tab===tab&&(x.parentNode.id==='main'||!x.dataset.sub||x.dataset.sub===lsub);
-    x.className=on?'go':'';if(on)$('page').textContent=loanTab?'Loans':x.textContent;
+    const on=x.dataset.tab===tab&&(!x.dataset.sub||x.dataset.sub===(tab==='slice'?stab:lsub));
+    x.className=on?'go':'';if(on)$('page').textContent=(loanTab?'Loans: ':tab==='slice'?'Slice: ':'')+x.textContent;
   }
-  $('lnav').hidden=!loanTab;
   $('ltypes').hidden=!entry;
   for(const x of $('ltypes').children)x.className=x.dataset.t===ltype?'go':'';
   $('tab-add').hidden=tab!=='add';
@@ -231,21 +232,61 @@ function render(){
   $('rows').textContent='';
   for(const e of [...shown].reverse()){
     const tr=$('rows').insertRow();
-    cell(tr,e.date);cell(tr,isX(e)?label(e):`${label(e)} (${counts(e)?acctOf(e):'not in account'})`);
+    cell(tr,e.date);const sp=parts(e.id).filter(x=>!x.deleted).map(x=>`${x.person} ${money(x.paise)}`).join(', ');
+    cell(tr,isX(e)?label(e):`${label(e)} (${counts(e)?acctOf(e):e.split?'split share':'not in account'})${sp?'. Split: '+sp:''}`);
     cell(tr,isIn(e)?money(e.paise):'','in');
     const o=cell(tr,isIn(e)?'':money(e.paise),isX(e)?'':'out');if(isX(e))o.dataset.l='Moved';
     cell(tr,bin||!counts(e)?'':money(e.bal));
     const td=cell(tr,''),{bal,deleted,...plain}=e;
     if(bin){
-      button(td,'Restore',()=>{put(plain);setMarks(e.marks,true)});
-      button(td,'Delete forever',b=>sure(b,'Confirm',()=>deleteDoc(ref(e.id)).catch(fail)));
+      button(td,'Restore',()=>{put(plain);setMarks(e.marks,true);for(const {deleted:at,...x} of parts(e.id))if(at===deleted)put(x)});
+      button(td,'Delete forever',b=>sure(b,'Confirm',()=>{for(const x of [e,...parts(e.id)])deleteDoc(ref(x.id)).catch(fail)}));
     }else{
       button(td,'Edit',()=>edit(e));
-      button(td,'Delete',b=>sure(b,'Confirm',()=>{if(editing===e.id)reset();setMarks(e.marks,false);put({...plain,deleted:Date.now()})}));
+      if(e.type==='debit')button(td,'Split',()=>openSplit(e));
+      button(td,'Delete',b=>sure(b,'Confirm',()=>{if(editing===e.id)reset();setMarks(e.marks,false);const at=Date.now();put({...plain,deleted:at});for(const x of parts(e.id))if(!x.deleted)put({...x,deleted:at});if(splitting?.id===e.id)closeSplit()}));
     }
   }
   if(!shown.length)cell($('rows').insertRow(),bin?'Nothing deleted.':report?'No entries match this filter.':'No entries yet. Add one from Add entry.');
 }
+
+// split an expense into loans friends owe me
+let splitting=null;
+const parts=id=>data.list.filter(x=>x.split===id);
+const splitRows=()=>[...$('splitRows').children].map(d=>{const [sel,input,amt]=d.querySelectorAll('select,input');return {person:input.value.trim(),paise:Math.round(amt.value*100)||0}});
+function splitTotal(){
+  if(!splitting)return;
+  const t=splitRows().reduce((a,x)=>a+x.paise,0);
+  $('splitSum').textContent=t>splitting.paise?`Too much: ${money(t-splitting.paise)} over the expense.`:`Friends owe ${money(t)}, your share ${money(splitting.paise-t)}.`;
+}
+function splitRow(x){
+  const d=node($('splitRows'),'div','srow'),sel=node(d,'select'),input=node(d,'input'),amt=node(d,'input');
+  sel.setAttribute('aria-label','Friend name');input.setAttribute('aria-label','New friend name');input.placeholder='Type new name';input.maxLength=60;
+  amt.type='number';amt.min='0.01';amt.step='0.01';amt.inputMode='decimal';amt.placeholder='Amount they owe';amt.setAttribute('aria-label','Amount they owe');
+  if(x){input.value=x.person;amt.value=x.paise/100}
+  fill(sel,input);
+  sel.onchange=()=>{input.value=sel.value;input.hidden=!!sel.value;if(!sel.value)input.focus()};
+  amt.oninput=splitTotal;
+  button(d,'Remove',()=>{d.remove();splitTotal()});
+}
+function openSplit(e){
+  splitting=e;$('splitTitle').textContent=`Split ${money(e.paise)}${e.reason?' - '+e.reason:''}`;$('splitRows').textContent='';$('msg').textContent='';
+  const old=parts(e.id).filter(x=>!x.deleted);
+  for(const x of old)splitRow(x);if(!old.length)splitRow();
+  $('split').hidden=false;splitTotal();$('split').scrollIntoView();
+}
+function closeSplit(){splitting=null;$('split').hidden=true;$('splitRows').textContent=''}
+$('splitAdd').onclick=()=>{splitRow();splitTotal()};
+$('splitCancel').onclick=closeSplit;
+$('splitSave').onclick=()=>{
+  const e=splitting,rows=splitRows().filter(x=>x.person||x.paise),bad=t=>{$('splitSum').textContent=t};
+  if(rows.some(x=>!x.person||!(x.paise>0)))return bad('Enter a name and an amount for each person.');
+  if(rows.reduce((a,x)=>a+x.paise,0)>e.paise)return bad('The split is more than the expense.');
+  for(const x of parts(e.id).filter(x=>!x.deleted))deleteDoc(ref(x.id)).catch(fail);
+  const base=Date.now();
+  rows.forEach((x,i)=>put({id:base+i,date:e.date,type:'lent',paise:x.paise,reason:e.reason,person:x.person,acct:acctOf(e),acc:false,split:e.id}));
+  closeSplit();$('msg').textContent=rows.length?'Split saved. See Loans: Pending.':'Split removed.';scrollTo(0,0);
+};
 
 // slice loans
 function due(l,i){const [y,m,d]=l.first.split('-').map(Number),last=new Date(Date.UTC(y,m+i,0)).getUTCDate();return new Date(Date.UTC(y,m-1+i,Math.min(d,last))).toISOString().slice(0,10)}
@@ -313,7 +354,6 @@ function slices(){
   const box=$('sbox'),all=data.list.filter(e=>e.type==='slice').sort((a,b)=>rank(a)-rank(b)||b.amount-a.amount||a.id-b.id);
   const live=all.filter(l=>!l.deleted),open=live.filter(l=>!isClosed(l)),key=l=>l.person.toLowerCase();
   box.textContent='';$('sform').hidden=stab!=='add';
-  for(const x of $('stabs').children)x.className=x.dataset.s===stab?'go':'';
   if(stab==='add')fill($('spick'),$('sname'));
   const current=live.find(l=>String(l.id)===openId);
   if((stab==='loans'||stab==='done')&&current){pick2(box,'Back',()=>{openId='';render()});detail(box,current);return}
@@ -389,13 +429,12 @@ $('ssave').onclick=()=>{
 const drawer=o=>{$('side').classList.toggle('open',o);$('scrim').hidden=!o};
 $('menu').onclick=()=>drawer(true);$('scrim').onclick=()=>drawer(false);
 function reset(){editing=null;$('amount').value=$('reason').value=$('person').value='';$('acct').value='Slice';$('toacct').value='SBI';$('acc').checked=$('mark').checked=true;nameSync();$('date').value=today();$('formTitle').textContent='Add entry';$('cancel').hidden=true}
-function show(t){tab=t;reset();$('msg').textContent='';render();scrollTo(0,0)}
+function show(t){closeSplit();tab=t;reset();$('msg').textContent='';render();scrollTo(0,0)}
 for(const x of document.querySelectorAll('[data-tab]'))x.onclick=()=>{
   const {tab:t,sub}=x.dataset;
-  if(t==='slice'){stab='loans';openId='';who='';sReset()}else if(sub)lsub=sub;
+  if(t==='slice'){stab=sub;openId='';who='';sReset()}else if(sub)lsub=sub;
   drawer(false);show(t);
 };
-for(const x of $('stabs').children)x.onclick=()=>{stab=x.dataset.s;openId='';if(stab!=='add')sReset();render()};
 for(const x of $('ltypes').children)x.onclick=()=>{ltype=x.dataset.t;render()};
 for(const [sel,input] of [['pick','person'],['spick','sname']])$(sel).onchange=()=>{$(input).value=$(sel).value;$(input).hidden=!!$(sel).value;if(!$(sel).value)$(input).focus()};
 $('save').onclick=()=>{
@@ -407,7 +446,11 @@ $('save').onclick=()=>{
     entry.to=$('toacct').value;
     if(entry.to===entry.acct){$('msg').textContent='Choose two different accounts.';return}
   }
-  setMarks(data.list.find(x=>x.id===entry.id)?.marks,false);
+  const old=data.list.find(x=>x.id===entry.id);
+  if(old?.split)entry.split=old.split;
+  const shared=parts(entry.id).filter(x=>!x.deleted).reduce((a,x)=>a+x.paise,0);
+  if(shared&&(type!=='debit'||paise<shared)){$('msg').textContent='This expense is split. Change or remove the split first.';return}
+  setMarks(old?.marks,false);
   let note='Saved.';
   if(type==='sin'&&$('mark').checked){
     const {marks,left}=allot(person,paise);entry.marks=marks;setMarks(marks,true);
@@ -430,13 +473,16 @@ $('csv').onclick=()=>{
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download='cash-report.csv';document.body.append(a);a.click();a.remove()
   }catch(e){$('msg').textContent='The file was not downloaded. Try again.'}
 };
-for(const t of Object.keys(TYPES))$('type').add(new Option(TYPES[t],t));
+for(const [g,list] of [['',['debit','credit','xfer']],['Loan',['lent','borrowed','got','paid']],['Slice',['sin','sout']]]){
+  let box=$('type');if(g){box=document.createElement('optgroup');box.label=g;$('type').append(box)}
+  for(const t of list)box.append(new Option(TYPES[t],t));
+}
 reset();
 let auth,db;
 try{const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app)}catch(e){}
 if(!auth){$('login').hidden=false;$('lmsg').textContent='Could not start Firebase. Check the config.'}
 else onAuthStateChanged(auth,u=>{
-  user=u;if(stop)stop();stop=null;data.list=[];filter=null;sReset();stab='loans';lsub='entry';openId='';who='';tab='add';drawer(false);reset();render();
+  user=u;closeSplit();if(stop)stop();stop=null;data.list=[];filter=null;sReset();stab='loans';lsub='entry';openId='';who='';tab='add';drawer(false);reset();render();
   $('login').hidden=!!u;$('app').hidden=!u;$('pass').value='';$('msg').textContent='';
   if(u)stop=onSnapshot(collection(db,'users',u.uid,'entries'),q=>{data.list=q.docs.map(d=>d.data());render();nameSync()},()=>{$('msg').textContent='Could not load entries. Check your Firestore rules.'});
 });
