@@ -290,6 +290,7 @@ $('splitSave').onclick=()=>{
 };
 
 // slice loans
+let dueWho='';
 function due(l,i){const [y,m,d]=l.first.split('-').map(Number),last=new Date(Date.UTC(y,m+i,0)).getUTCDate();return new Date(Date.UTC(y,m-1+i,Math.min(d,last))).toISOString().slice(0,10)}
 const nice=d=>new Date(d+'T00:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
 const months=l=>Array.from({length:l.months},(_,i)=>i);
@@ -361,7 +362,18 @@ function slices(){
   if(stab==='loans'){
     const dues=byPerson(open,false);
     line(box,'h2',`To collect by this month end: ${money(dues.reduce((t,p)=>t+p.total,0))}`);
-    for(const p of dues){const r=node(box,'div','pay');line(r,'span',p.name);line(r,'b',money(p.total))}
+    for(const p of dues){
+      const k=p.name.toLowerCase(),r=node(box,'div','pay');line(r,'span',p.name);line(r,'b',money(p.total));
+      r.tabIndex=0;r.setAttribute('role','button');r.setAttribute('aria-expanded',dueWho===k);r.style.cursor='pointer';
+      r.onclick=()=>{dueWho=dueWho===k?'':k;render()};
+      r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();r.onclick()}};
+      if(dueWho!==k)continue;
+      for(const l of open.filter(l=>key(l)===k)){
+        const card=node(box,'div','person');line(card,'b',`Loan amount ${money(l.amount)}`);
+        line(card,'span',`Start date: ${nice(l.first)}`);line(card,'span',`End date: ${nice(due(l,l.months-1))}`);line(card,'span',`Per month: ${money(l.emi)}`);
+        button(card,'View details',()=>{openId=String(l.id);render()});
+      }
+    }
     if(!dues.length)line(box,'p','Nothing due this month.');
     line(box,'h2','All loans');
     const row=node(box,'div','row');
@@ -439,7 +451,7 @@ function reset(){fillTypes();editing=null;$('amount').value=$('reason').value=$(
 function show(t){closeSplit();tab=t;reset();$('msg').textContent='';render();scrollTo(0,0)}
 for(const x of document.querySelectorAll('[data-tab]'))x.onclick=()=>{
   const {tab:t,sub}=x.dataset;
-  if(t==='slice'){stab=sub;openId='';who='';sReset()}else if(sub)lsub=sub;
+  if(t==='slice'){stab=sub;openId='';who=dueWho='';sReset()}else if(sub)lsub=sub;
   drawer(false);show(t);
 };
 for(const x of $('ltypes').children)x.onclick=()=>{ltype=x.dataset.t;render()};
@@ -485,7 +497,7 @@ let auth,db;
 try{const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app)}catch(e){}
 if(!auth){$('login').hidden=false;$('lmsg').textContent='Could not start Firebase. Check the config.'}
 else onAuthStateChanged(auth,u=>{
-  user=u;closeSplit();if(stop)stop();stop=null;data.list=[];filter=null;sReset();stab='loans';lsub='entry';openId='';who='';tab='add';drawer(false);reset();render();
+  user=u;closeSplit();if(stop)stop();stop=null;data.list=[];filter=null;sReset();stab='loans';lsub='entry';openId='';who=dueWho='';tab='add';drawer(false);reset();render();
   $('login').hidden=!!u;$('app').hidden=!u;$('pass').value='';$('msg').textContent='';
   if(u)stop=onSnapshot(collection(db,'users',u.uid,'entries'),q=>{data.list=q.docs.map(d=>d.data());render();nameSync()},()=>{$('msg').textContent='Could not load entries. Check your Firestore rules.'});
 });
